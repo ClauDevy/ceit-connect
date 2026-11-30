@@ -2,6 +2,7 @@
 
 import { Fragment, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import {
   ArrowRight,
   ArrowUp,
@@ -60,29 +61,69 @@ const SECTION_ICONS: Record<string, LucideIcon> = {
 
 const SEARCH_SUGGESTIONS = ["Forgot password", "Install the app", "Turn on notifications", "Leave a task"];
 
-/** Turns **bold** markers in the copy into real bold text. */
+const RICH_TEXT_TOKEN = /(\*\*(.+?)\*\*|\[([^\]]+)\]\(([^)]+)\))/g;
+
+/** Accepts only single-leading-slash internal paths (rejects //, http:, https:, javascript:, etc.). */
+export function isSafeHelpHref(href: string) {
+  return href.startsWith("/") && !href.startsWith("//") && !href.startsWith("/\\") && !/\s/.test(href);
+}
+
+/** Turns **bold** markers and safe internal [label](/path) links in the copy into real elements. */
 function RichText({ text }: { text: string }) {
-  const parts = text.split(/\*\*(.+?)\*\*/g);
-  return (
-    <>
-      {parts.map((part, index) =>
-        index % 2 === 1 ? (
-          <strong key={index} className="font-semibold text-foreground">
-            {part}
-          </strong>
-        ) : (
-          <Fragment key={index}>{part}</Fragment>
-        ),
-      )}
-    </>
-  );
+  const nodes: ReactNode[] = [];
+  let lastIndex = 0;
+  let key = 0;
+
+  for (const match of text.matchAll(RICH_TEXT_TOKEN)) {
+    const start = match.index ?? 0;
+    if (start > lastIndex) {
+      nodes.push(<Fragment key={key++}>{text.slice(lastIndex, start)}</Fragment>);
+    }
+
+    const boldText = match[2];
+    const linkLabel = match[3];
+    const linkHref = match[4];
+
+    if (boldText !== undefined) {
+      nodes.push(
+        <strong key={key++} className="font-semibold text-foreground">
+          {boldText}
+        </strong>,
+      );
+    } else if (linkLabel !== undefined && linkHref !== undefined) {
+      if (isSafeHelpHref(linkHref)) {
+        nodes.push(
+          <Link
+            key={key++}
+            href={linkHref}
+            className="rounded-sm font-semibold text-primary underline underline-offset-4 outline-none hover:text-accent-foreground focus-visible:ring-3 focus-visible:ring-ring/50"
+          >
+            {linkLabel}
+          </Link>,
+        );
+      } else {
+        nodes.push(<Fragment key={key++}>{linkLabel}</Fragment>);
+      }
+    }
+
+    lastIndex = start + match[0].length;
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push(<Fragment key={key++}>{text.slice(lastIndex)}</Fragment>);
+  }
+
+  return <>{nodes}</>;
 }
 
 /** A stable id for one block of a guide, so a search result can jump straight to it. */
 const blockAnchor = (sectionId: string, heading: string) =>
   `${sectionId}--${heading.toLocaleLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`;
 
-const plain = (text: string) => text.replace(/\*\*/g, "");
+const plain = (text: string) =>
+  text
+    .replace(/\*\*(.+?)\*\*/g, "$1")
+    .replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1");
 
 /** The red "Clear" pill, so it is easy to spot while you are searching. */
 const clearButtonClass = (extra = "") =>

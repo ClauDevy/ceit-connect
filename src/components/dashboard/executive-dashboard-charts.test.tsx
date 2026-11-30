@@ -59,6 +59,36 @@ describe("Executive Dashboard chart accessibility", () => {
     expect(populated).toContain('aria-label="Task status. 25% done.');
     expect(populated).toContain("To do: 3");
     expect(populated).toContain("Completed: 1");
+    expect(populated).toContain("stroke-warning");
+    expect(populated).toContain("bg-warning");
+    expect(populated).toContain("text-warning");
+    expect(populated).not.toContain("chart-1");
+  });
+
+  it("uses the warning token for at-risk member chips and keeps destructive on overdue chips", () => {
+    const markup = renderToStaticMarkup(
+      <MemberWorkload
+        summary={{ status: "ready", data: {
+          committeeId: "c", committeeName: "COEXA", uniqueActiveTaskCount: 2,
+          coveredTaskCount: 2, unassignedTaskCount: 0, inactiveOnlyTaskCount: 0,
+          activeOutsideCommitteeOnlyTaskCount: 0, tasksWithoutMemberBarCount: 0,
+        } }}
+        members={{ status: "ready", data: [{
+          committeeId: "c", memberId: "m", fullName: "Visible Member",
+          avatarUrl: null, activeTaskCount: 2,
+        }] }}
+        signals={{ status: "ready", data: [{
+          committeeId: "c", memberId: "m", openTaskCount: 2, overdueTaskCount: 1, atRiskTaskCount: 1,
+        }] }}
+        animate
+      />,
+    );
+
+    expect(markup).toContain("bg-warning/15 text-warning");
+    expect(markup).toContain("1 at risk");
+    expect(markup).toContain("bg-destructive/10 text-destructive");
+    expect(markup).toContain("1 overdue");
+    expect(markup).not.toContain("chart-1");
   });
 
   it("keeps member bars visible when the slipping-signal reader fails", () => {

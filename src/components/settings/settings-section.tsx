@@ -28,6 +28,7 @@ const tones: Record<SettingsTone, { header: string; icon: string }> = {
 }
 
 type SettingsSectionProps = {
+  id?: string
   title: string
   description?: string
   icon?: React.ReactNode
@@ -40,6 +41,7 @@ type SettingsSectionProps = {
 }
 
 export function SettingsSection({
+  id,
   title,
   description,
   icon,
@@ -50,7 +52,7 @@ export function SettingsSection({
   attention = false,
 }: SettingsSectionProps) {
   return (
-    <SectionEnter index={motionIndex}>
+    <SectionEnter id={id} index={motionIndex} className={id ? "scroll-mt-24" : undefined}>
       <Card className={cn("overflow-hidden", className)}>
         <CardHeader
           className={cn(

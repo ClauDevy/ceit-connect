@@ -2,12 +2,14 @@
 
 import type { ReactNode } from "react";
 import Link from "next/link";
+import { TriangleAlert } from "lucide-react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { InlineAlert } from "@/components/ui/inline-alert";
 import { UserAvatar } from "@/components/shared/user-avatar";
 import { ChartBarGrow } from "@/components/shared/motion";
 import {
   DASHBOARD_STATUS_PRESENTATION,
+  FREE_MEMBERS_EXPANDED_CAP,
   barDisplayPercent,
   formatCalendarDate,
   safeTaskHref,
@@ -105,9 +107,28 @@ function DeadlineRows({ rows, animate }: { rows: DeadlineDay[]; animate: boolean
   );
 }
 
+function attentionCardTone(section: DashboardSection<AttentionRow[]>): DashboardCardTone {
+  if (section.status !== "ready" || section.data.length === 0) return "neutral";
+  if (section.data.some((row) => row.category === "overdue")) return "destructive";
+  if (section.data.some((row) => row.category === "due_in_24_hours")) return "warning";
+  return "neutral";
+}
+
 export function AttentionCard({ section }: { section: DashboardSection<AttentionRow[]> }) {
+  const tone = attentionCardTone(section);
+  const icon =
+    tone === "destructive" ? (
+      <TriangleAlert aria-hidden className="size-4 shrink-0 text-destructive" />
+    ) : tone === "warning" ? (
+      <TriangleAlert aria-hidden className="size-4 shrink-0 text-warning" />
+    ) : null;
   return (
-    <DashboardCard title="Needs attention" description="The most urgent work returned by the dashboard reader.">
+    <DashboardCard
+      title="Needs attention"
+      description="The most urgent work returned by the dashboard reader."
+      tone={tone}
+      icon={icon}
+    >
       {section.status !== "ready" ? (
         <SectionError label="Needs attention" />
       ) : section.data.length === 0 ? (
@@ -141,19 +162,49 @@ export function attentionCategoryLabel(category: string) {
 
 function AttentionItem({ row }: { row: AttentionRow }) {
   const href = safeTaskHref(row.taskId);
+  const isOverdue = row.category === "overdue";
+  const isDueIn24Hours = row.category === "due_in_24_hours";
+  const categoryLabel = attentionCategoryLabel(row.category);
   const content = (
-    <div className="flex min-w-0 flex-1 items-start justify-between gap-3 py-3">
+    <div className="flex min-w-0 flex-1 items-start justify-between gap-3 px-2 py-3">
       <div className="min-w-0">
         <p className="truncate text-sm font-semibold">{row.label}</p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {attentionCategoryLabel(row.category)} · {row.committeeName}
+          {isOverdue ? (
+            <span className={cn("font-semibold", DASHBOARD_STATUS_PRESENTATION.overdue.textClass)}>
+              {categoryLabel}
+            </span>
+          ) : isDueIn24Hours ? (
+            <span className={cn("font-semibold", DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.textClass)}>
+              {categoryLabel}
+            </span>
+          ) : (
+            categoryLabel
+          )}
+          {` · ${row.committeeName}`}
           {row.dueDate ? ` · ${formatAttentionDeadline(row.dueDate)}` : " · No deadline"}
         </p>
       </div>
-      {href ? <span aria-hidden className="text-muted-foreground">›</span> : null}
+      {href ? (
+        <span
+          aria-hidden
+          className="shrink-0 text-muted-foreground motion-safe:transition-transform motion-safe:duration-150 motion-safe:group-hover:translate-x-0.5 motion-safe:group-focus-visible:translate-x-0.5"
+        >
+          ›
+        </span>
+      ) : null}
     </div>
   );
-  return href ? <Link href={href}>{content}</Link> : content;
+  return href ? (
+    <Link
+      href={href}
+      className="group block rounded-lg outline-none hover:bg-muted/60 active:bg-muted focus-visible:ring-3 focus-visible:ring-ring/50 motion-safe:transition-[background-color,transform] motion-safe:duration-150 motion-safe:active:scale-[0.99]"
+    >
+      {content}
+    </Link>
+  ) : (
+    content
+  );
 }
 
 function formatAttentionDeadline(value: string) {
@@ -176,7 +227,23 @@ export function StatusCard({ section, animate }: { section: DashboardSection<Das
   );
 }
 
-export function FreeMembersCard({ section }: { section: DashboardSection<FreeMember[]> }) {
+export function FreeMembersCard({
+  section,
+  hasWorkToTake = true,
+}: {
+  section: DashboardSection<FreeMember[]>;
+  hasWorkToTake?: boolean;
+}) {
+  if (!hasWorkToTake && section.status === "ready") {
+    const count = section.data.length;
+    return (
+      <p className="px-1 text-xs text-muted-foreground">
+        {count > 0
+          ? `No work needs an owner right now · ${count} available to take work.`
+          : "No work needs an owner right now."}
+      </p>
+    );
+  }
   const count = section.status === "ready" ? section.data.length : 0;
   return (
     <DashboardCard
@@ -199,6 +266,7 @@ export function FreeMembersCard({ section }: { section: DashboardSection<FreeMem
           as="ul"
           label="members"
           pageSize={5}
+          maxItems={FREE_MEMBERS_EXPANDED_CAP}
           className="divide-y divide-border/70"
           items={section.data}
           getKey={(member) => member.memberId}
@@ -248,22 +316,45 @@ export function PushAdoptionCard({ section }: { section: DashboardSection<PushAd
   );
 }
 
+export type DashboardCardTone = "neutral" | "destructive" | "warning";
+
+const DASHBOARD_CARD_TONE_CLASSES: Record<DashboardCardTone, string | undefined> = {
+  neutral: undefined,
+  destructive:
+    "border-destructive/50 from-destructive/[0.025] via-destructive/[0.025] to-destructive/[0.025] hover:to-destructive/[0.025] dark:from-destructive/5 dark:via-destructive/5 dark:to-destructive/5 dark:hover:to-destructive/5",
+  warning:
+    "border-warning/50 from-warning/[0.025] via-warning/[0.025] to-warning/[0.025] hover:to-warning/[0.025] dark:from-warning/5 dark:via-warning/5 dark:to-warning/5 dark:hover:to-warning/5",
+};
+
 export function DashboardCard({
   title,
   description,
+  icon,
   aside,
+  tone = "neutral",
+  className,
   children,
 }: {
   title: string;
   description: string;
+  icon?: ReactNode;
   aside?: ReactNode;
+  tone?: DashboardCardTone;
+  className?: string;
   children: ReactNode;
 }) {
   return (
-    <Card>
+    <Card className={cn(DASHBOARD_CARD_TONE_CLASSES[tone], className)}>
       <CardHeader>
         <div className="flex items-start justify-between gap-3">
-          <CardTitle>{title}</CardTitle>
+          {icon ? (
+            <CardTitle className="flex min-w-0 items-center gap-2">
+              {icon}
+              <span>{title}</span>
+            </CardTitle>
+          ) : (
+            <CardTitle>{title}</CardTitle>
+          )}
           {aside ? <div className="shrink-0">{aside}</div> : null}
         </div>
         <CardDescription>{description}</CardDescription>

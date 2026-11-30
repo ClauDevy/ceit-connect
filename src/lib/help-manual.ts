@@ -59,6 +59,7 @@ export type HelpContact = {
 
 export type HelpManualPayload = {
   viewerRole: Role;
+  signedIn: boolean;
   sections: HelpManualSection[];
   faqs: HelpManualFaq[];
   contact: HelpContact;
@@ -489,14 +490,39 @@ const CONTACT: HelpContact = {
   tip: "When you write to us, tell us your name, your committee, and what you were doing when it went wrong. A screenshot helps a lot.",
 };
 
-export function getHelpManualForRole(role: Role): HelpManualPayload {
+const SIGNED_IN_PASSWORD_BULLET =
+  "Want to set or change your password? Go to [Settings → Password](/settings#password). If you forgot your current password, sign out and tap **Forgot password** on the login page to reset it with an email code.";
+
+const SIGNED_IN_FORGOT_PASSWORD_ANSWER: readonly string[] = [
+  "To set a password for the first time or change a password you know, go to [Settings → Password](/settings#password).",
+  "If you forgot your current password, sign out first, tap **Forgot password** on the login page, type the code from the reset email, and choose a new password.",
+];
+
+export function getHelpManualForRole(
+  role: Role,
+  options?: { signedIn?: boolean },
+): HelpManualPayload {
+  const signedIn = options?.signedIn ?? true;
   return {
     viewerRole: role,
+    signedIn,
     sections: SECTIONS.filter((section) => section.roles.includes(role)).map((section) => ({
       ...section,
-      blocks: section.blocks.map((block) => ({ ...block })),
+      blocks: section.blocks.map((block) => {
+        if (signedIn && section.id === "quick-start" && block.heading === "Join and sign in" && block.bullets) {
+          return {
+            ...block,
+            bullets: [SIGNED_IN_PASSWORD_BULLET, ...block.bullets.slice(1)],
+          };
+        }
+        return { ...block };
+      }),
     })),
-    faqs: FAQS.filter((faq) => faq.roles.includes(role)).map((faq) => ({ ...faq })),
+    faqs: FAQS.filter((faq) => faq.roles.includes(role)).map((faq) =>
+      signedIn && faq.id === "forgot-password"
+        ? { ...faq, answer: SIGNED_IN_FORGOT_PASSWORD_ANSWER }
+        : { ...faq },
+    ),
     contact: { ...CONTACT, channels: CONTACT.channels.map((channel) => ({ ...channel })) },
   };
 }

@@ -43,12 +43,14 @@ vi.mock("@/components/dashboard/executive-dashboard-charts", () => ({
 }));
 vi.mock("@/components/dashboard/executive-dashboard-sections", () => ({
   DashboardCard: ({ title, children }: { title: string; children: React.ReactNode }) => <section><h3>{title}</h3>{children}</section>,
-  OverviewKpis: ({ section }: { section: { data?: { openTaskCount: number } } }) => <div>overview:{section.data?.openTaskCount}</div>,
-  DeadlinesCard: () => <div>deadlines</div>,
-  AttentionCard: () => <div>attention</div>,
-  StatusCard: () => <div>status</div>,
-  FreeMembersCard: () => <div>free</div>,
-  PushAdoptionCard: () => <div>push</div>,
+  OverviewKpis: ({ section }: { section: { data?: { openTaskCount: number } } }) => <div data-testid="overview">overview:{section.data?.openTaskCount}</div>,
+  DeadlinesCard: () => <div data-testid="deadlines">deadlines</div>,
+  AttentionCard: () => <div data-testid="attention">attention</div>,
+  StatusCard: () => <div data-testid="status">status</div>,
+  FreeMembersCard: ({ hasWorkToTake }: { hasWorkToTake?: boolean }) => (
+    <div data-testid="free-members" data-has-work={String(hasWorkToTake)}>free</div>
+  ),
+  PushAdoptionCard: () => <div data-testid="push">push</div>,
 }));
 
 import { ExecutiveDashboard } from "./executive-dashboard";
@@ -450,5 +452,65 @@ describe("Executive Dashboard scope cache", () => {
     );
     expect(screen.queryByRole("button", { name: /All committees/i })).toBeNull();
     expect(screen.queryByText("push")).toBeNull();
+  });
+
+  it("passes whether there is work to take into FreeMembersCard", () => {
+    const withWork = scopeData(null, 5);
+    if (withWork.overview.status === "ready") {
+      withWork.overview.data.unassignedTaskCount = 2;
+    }
+
+    const { rerender } = render(
+      <ExecutiveDashboard
+        viewerRole="Admin"
+        initialScope={{ kind: "council" }}
+        initialData={scopeData(null, 5)}
+        initialCommitteeTotals={committeeTotals as never}
+        initialPushAdoption={{ status: "ready", data: { activeProfilesWithPushCount: 1, activeProfileCount: 2 } }}
+        initialLoadedAt={Date.now()}
+      />,
+    );
+
+    expect(screen.getByTestId("free-members").getAttribute("data-has-work")).toBe("false");
+
+    rerender(
+      <ExecutiveDashboard
+        key="with-work"
+        viewerRole="Admin"
+        initialScope={{ kind: "council" }}
+        initialData={withWork}
+        initialCommitteeTotals={committeeTotals as never}
+        initialPushAdoption={{ status: "ready", data: { activeProfilesWithPushCount: 1, activeProfileCount: 2 } }}
+        initialLoadedAt={Date.now()}
+      />,
+    );
+
+    expect(screen.getByTestId("free-members").getAttribute("data-has-work")).toBe("true");
+  });
+
+  it("places Needs attention between the top graphs and workload, with Free and Push after workload", () => {
+    render(
+      <ExecutiveDashboard
+        viewerRole="Admin"
+        initialScope={{ kind: "council" }}
+        initialData={scopeData(null, 5)}
+        initialCommitteeTotals={committeeTotals as never}
+        initialPushAdoption={{ status: "ready", data: { activeProfilesWithPushCount: 1, activeProfileCount: 2 } }}
+        initialLoadedAt={Date.now()}
+      />,
+    );
+
+    const status = screen.getByTestId("status");
+    const deadlines = screen.getByTestId("deadlines");
+    const attention = screen.getByTestId("attention");
+    const workload = screen.getByTestId("committee-workload");
+    const free = screen.getByTestId("free-members");
+    const push = screen.getByTestId("push");
+
+    expect(status.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(deadlines.compareDocumentPosition(attention) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(attention.compareDocumentPosition(workload) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(workload.compareDocumentPosition(free) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(free.compareDocumentPosition(push) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 });

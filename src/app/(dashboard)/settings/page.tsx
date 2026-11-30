@@ -92,6 +92,7 @@ export default async function SettingsPage() {
         </SettingsSection>
 
         <SettingsSection
+          id="password"
           motionIndex={3}
           title="Password"
           icon={<KeyRound aria-hidden />}
