@@ -1,6 +1,7 @@
 export const DASHBOARD_ACCESS_DENIED = "Executive Dashboard access denied.";
 export const DASHBOARD_CACHE_MAX_AGE_MS = 60_000;
 export const DASHBOARD_SERVER_FRESH_CACHE_SENTINEL = -1;
+export const FREE_MEMBERS_EXPANDED_CAP = 10;
 
 export type DashboardRole = "Admin" | "Co-Admin";
 export type DashboardScope =
@@ -110,10 +111,10 @@ export const DASHBOARD_STATUS_PRESENTATION = {
   },
   dueIn24Hours: {
     label: "Due in 24 hours",
-    token: "chart-1",
-    textClass: "text-chart-1",
-    dotClass: "bg-chart-1",
-    strokeClass: "stroke-chart-1",
+    token: "warning",
+    textClass: "text-warning",
+    dotClass: "bg-warning",
+    strokeClass: "stroke-warning",
   },
   inProgress: {
     label: "In progress",
@@ -241,4 +242,18 @@ export function safeTaskHref(taskId: string | null) {
 
 export function dashboardHasAccessDenied(data: DashboardScopeData) {
   return Object.values(data).some((section) => section.status === "access-denied");
+}
+
+export function hasWorkToTake(
+  overview: DashboardSection<DashboardOverview>,
+  attention: DashboardSection<AttentionRow[]>,
+) {
+  if (overview.status !== "ready") return true;
+  if (overview.data.unassignedTaskCount > 0 || overview.data.helpWantedTaskCount > 0) {
+    return true;
+  }
+  return (
+    attention.status === "ready" &&
+    attention.data.some((row) => row.category === "needs_new_owner")
+  );
 }

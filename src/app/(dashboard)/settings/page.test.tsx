@@ -22,8 +22,8 @@ vi.mock("@/components/shared/page-header", () => ({
   PageHeader: ({ title }: { title: string }) => <h1>{title}</h1>,
 }))
 vi.mock("@/components/settings/settings-section", () => ({
-  SettingsSection: ({ title, motionIndex, className, children }: { title: string; motionIndex: number; className?: string; children: React.ReactNode }) => (
-    <section data-title={title} data-motion-index={motionIndex} className={className}>{children}</section>
+  SettingsSection: ({ id, title, motionIndex, className, children }: { id?: string; title: string; motionIndex: number; className?: string; children: React.ReactNode }) => (
+    <section id={id} data-title={title} data-motion-index={motionIndex} className={className}>{children}</section>
   ),
 }))
 vi.mock("@/components/settings/set-password-form", () => ({ SetPasswordForm: () => <div /> }))
@@ -62,6 +62,7 @@ describe("Settings sign-out and Terms links", () => {
     expect(html).toContain('href="/terms"')
     expect(html).toContain("sm:grid-cols-2")
     expect(html).toContain('data-title="Sign out"')
+    expect(html).toContain('id="password" data-title="Password"')
     expect(html).toContain('data-title="Important emails"')
     expect(html).toContain('data-email-available="true"')
     expect(html).toContain('data-email-enabled="false"')

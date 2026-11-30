@@ -40,6 +40,7 @@
   --color-card-foreground: var(--card-foreground);
   --color-card: var(--card);
   --color-success: var(--success);
+  --color-warning: var(--warning);
   --color-priority-critical: var(--priority-critical);
   --color-priority-critical-soft: var(--priority-critical-soft);
   --color-priority-critical-border: var(--priority-critical-border);
@@ -486,6 +487,7 @@ html.theme-fade *::after {
   --ring: oklch(0.667 0.186 45.9);          /* council DEFAULT, for focus rings */
 
   --success: oklch(0.696 0.17 162.48);
+  --warning: oklch(0.51 0.12 75);
   --priority-critical: oklch(0.4 0.17 25);
   --priority-critical-soft: oklch(0.96 0.025 25);
   --priority-critical-border: oklch(0.76 0.09 25);
@@ -540,6 +542,7 @@ html.theme-fade *::after {
   --ring: oklch(0.667 0.186 45.9);
 
   --success: oklch(0.696 0.17 162.48);
+  --warning: oklch(0.82 0.155 82);
   --priority-critical: oklch(0.86 0.09 25);
   --priority-critical-soft: oklch(0.29 0.045 25);
   --priority-critical-border: oklch(0.56 0.1 25);

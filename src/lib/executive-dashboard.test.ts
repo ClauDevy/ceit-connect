@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   DASHBOARD_STATUS_PRESENTATION,
+  FREE_MEMBERS_EXPANDED_CAP,
   barDisplayPercent,
   donutCompletedPercentage,
   donutTotal,
   donutValues,
   formatCalendarDate,
+  hasWorkToTake,
   pairMembersWithSignals,
   safeTaskHref,
   shouldShowLevelOneSleepingTiger,
   shouldShowLevelTwoSleepingTiger,
   tasksWithoutMemberBarNote,
+  type AttentionRow,
   type CommitteeMember,
   type CommitteeSummary,
   type DashboardOverview,
@@ -64,7 +67,59 @@ describe("Executive Dashboard number mapping", () => {
     expect(donutTotal(overview)).toBe(20);
     expect(donutCompletedPercentage(overview)).toBe(30);
     expect(DASHBOARD_STATUS_PRESENTATION.overdue.token).toBe("destructive");
-    expect(DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.token).toBe("chart-1");
+    expect(DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.token).toBe("warning");
+    expect(DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.token).not.toBe(
+      DASHBOARD_STATUS_PRESENTATION.inProgress.token,
+    );
+    expect(DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.textClass).toBe("text-warning");
+    expect(DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.dotClass).toBe("bg-warning");
+    expect(DASHBOARD_STATUS_PRESENTATION.dueIn24Hours.strokeClass).toBe("stroke-warning");
+    expect(FREE_MEMBERS_EXPANDED_CAP).toBe(10);
+  });
+
+  it("detects whether there is work to take from overview and attention sections", () => {
+    const quietOverview: DashboardOverview = {
+      ...overview,
+      unassignedTaskCount: 0,
+      helpWantedTaskCount: 0,
+    };
+    const attentionRow = (category: string): AttentionRow => ({
+      category,
+      taskId: null,
+      label: "Task",
+      committeeId: "c",
+      committeeName: "COEXA",
+      dueDate: null,
+      sourceCreatedAt: "2026-11-11T10:00:00+08:00",
+    });
+
+    expect(
+      hasWorkToTake(
+        { status: "ready", data: quietOverview },
+        { status: "ready", data: [attentionRow("overdue")] },
+      ),
+    ).toBe(false);
+    expect(
+      hasWorkToTake(
+        { status: "ready", data: { ...quietOverview, unassignedTaskCount: 1 } },
+        { status: "ready", data: [] },
+      ),
+    ).toBe(true);
+    expect(
+      hasWorkToTake(
+        { status: "ready", data: { ...quietOverview, helpWantedTaskCount: 1 } },
+        { status: "ready", data: [] },
+      ),
+    ).toBe(true);
+    expect(
+      hasWorkToTake(
+        { status: "ready", data: quietOverview },
+        { status: "ready", data: [attentionRow("needs_new_owner")] },
+      ),
+    ).toBe(true);
+    expect(
+      hasWorkToTake({ status: "error" }, { status: "ready", data: [] }),
+    ).toBe(true);
   });
 
   it("returns a safe no-task result instead of NaN or Infinity", () => {

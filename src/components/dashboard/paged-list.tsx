@@ -12,6 +12,7 @@ import { cn } from "@/lib/utils";
 export function PagedList<T>({
   items,
   pageSize = 5,
+  maxItems,
   getKey,
   renderItem,
   as = "div",
@@ -20,6 +21,8 @@ export function PagedList<T>({
 }: {
   items: readonly T[];
   pageSize?: number;
+  /** Optional hard cap on how many items can be expanded; extra items show as "and N more". */
+  maxItems?: number;
   getKey: (item: T) => string;
   renderItem: (item: T) => ReactNode;
   as?: "div" | "ul";
@@ -28,8 +31,10 @@ export function PagedList<T>({
   label: string;
 }) {
   const [visible, setVisible] = useState(pageSize);
-  const shown = items.slice(0, visible);
-  const remaining = items.length - shown.length;
+  const limit = maxItems !== undefined ? Math.min(items.length, maxItems) : items.length;
+  const shown = items.slice(0, Math.min(visible, limit));
+  const remainingWithinCap = limit - shown.length;
+  const overflowBeyondCap = items.length - limit;
   const Wrapper = as;
 
   return (
@@ -41,18 +46,21 @@ export function PagedList<T>({
           </PagedItem>
         ))}
       </Wrapper>
-      {items.length > pageSize ? (
+      {remainingWithinCap === 0 && overflowBeyondCap > 0 ? (
+        <p className="text-xs text-muted-foreground">and {overflowBeyondCap} more</p>
+      ) : null}
+      {limit > pageSize ? (
         <div className="flex items-center justify-between gap-2 pt-1">
           <p className="text-xs text-muted-foreground" aria-live="polite">
             Showing {shown.length} of {items.length} {label}
           </p>
-          {remaining > 0 ? (
+          {remainingWithinCap > 0 ? (
             <button
               type="button"
-              onClick={() => setVisible((current) => current + pageSize)}
+              onClick={() => setVisible((current) => Math.min(limit, current + pageSize))}
               className={controlClass}
             >
-              Show {Math.min(pageSize, remaining)} more
+              Show {Math.min(pageSize, remainingWithinCap)} more
               <ChevronDown aria-hidden className="size-3.5" />
             </button>
           ) : (

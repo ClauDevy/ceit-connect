@@ -306,7 +306,7 @@ function SignalChip({ label, tone = "neutral" }: { label: string; tone?: "neutra
         tone === "danger"
           ? "bg-destructive/10 text-destructive"
           : tone === "warning"
-            ? "bg-chart-1/15 text-chart-1"
+            ? "bg-warning/15 text-warning"
             : "bg-muted text-muted-foreground",
       )}
     >

@@ -10,8 +10,8 @@ vi.mock("@/components/shared/motion", () => ({
     <section {...props}>{children}</section>,
 }));
 
-import { HelpManual } from "@/components/help/help-manual";
-import { getHelpManualForRole } from "@/lib/help-manual";
+import { HelpManual, isSafeHelpHref } from "@/components/help/help-manual";
+import { getHelpManualForRole, type HelpManualPayload } from "@/lib/help-manual";
 
 const scrollIntoView = vi.fn();
 
@@ -152,5 +152,77 @@ describe("Help manual copy boundaries", () => {
     expect(adminCopy).toContain("Only Admins can be newly assigned. Existing assignments stay unchanged.");
     expect(adminCopy).not.toMatch(/Manila|Asia\/|timezone/i);
     expect(adminCopy).not.toMatch(/grandfathered Member|rename risk/i);
+  });
+
+  it("links signed-in users to Settings > Password and keeps the forgot-current-password note", async () => {
+    render(<HelpManual manual={getHelpManualForRole("Member")} />);
+
+    const quickStartLinks = screen.getAllByRole("link", { name: "Settings → Password" });
+    expect(quickStartLinks.length).toBeGreaterThan(0);
+    expect(quickStartLinks.every((link) => link.getAttribute("href") === "/settings#password")).toBe(true);
+    expect(screen.getAllByText(/forgot your current password/i).length).toBeGreaterThan(0);
+
+    fireEvent.change(screen.getByLabelText("Search the help center"), {
+      target: { value: "forgot password" },
+    });
+
+    await waitFor(() => {
+      const faqButtons = screen.getAllByRole("button", { name: "I forgot my password." });
+      expect(faqButtons.every((button) => button.getAttribute("aria-expanded") === "true")).toBe(true);
+    });
+    expect(document.body.textContent).not.toContain("(/settings#password)");
+  });
+
+  it("keeps signed-out forgot-password wording untouched without a Settings link", () => {
+    render(<HelpManual manual={getHelpManualForRole("Member", { signedIn: false })} />);
+
+    expect(screen.queryByRole("link", { name: "Settings → Password" })).toBeNull();
+    expect(
+      screen.getAllByText(/Tap/i).some((el) =>
+        el.textContent?.includes("on the login page, type the code from the reset email"),
+      ),
+    ).toBe(true);
+  });
+
+  it("accepts only single-leading-slash paths and rejects unsafe link targets", () => {
+    expect(isSafeHelpHref("/settings#password")).toBe(true);
+    expect(isSafeHelpHref("/home")).toBe(true);
+    expect(isSafeHelpHref("//evil.test/settings")).toBe(false);
+    expect(isSafeHelpHref("/\\evil.test")).toBe(false);
+    expect(isSafeHelpHref("http://evil.test")).toBe(false);
+    expect(isSafeHelpHref("https://evil.test")).toBe(false);
+    expect(isSafeHelpHref("javascript:alert(1)")).toBe(false);
+
+    const customManual: HelpManualPayload = {
+      ...getHelpManualForRole("Member"),
+      sections: [
+        {
+          id: "quick-start",
+          title: "Quick start",
+          blurb: "Links",
+          summary: "Link check",
+          roles: ["Member"],
+          blocks: [
+            {
+              heading: "Link safety",
+              paragraphs: [
+                "Good: [Safe link](/settings#password). Bad: [Proto link](//evil.test), [Http link](http://evil.test), [Https link](https://evil.test), [Js link](javascript:alert(1)).",
+              ],
+            },
+          ],
+        },
+      ],
+      faqs: [],
+    };
+
+    render(<HelpManual manual={customManual} />);
+
+    expect(screen.getAllByRole("link", { name: "Safe link" })[0].getAttribute("href")).toBe("/settings#password");
+    expect(screen.queryByRole("link", { name: "Proto link" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Http link" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Https link" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Js link" })).toBeNull();
+    expect(screen.getAllByText(/Proto link/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Js link/).length).toBeGreaterThan(0);
   });
 });
