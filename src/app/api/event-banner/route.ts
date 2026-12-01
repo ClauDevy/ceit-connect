@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isEmailOnAllowedDomain } from "@/lib/allowed-email-domains";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 // These strict event-ID and banner-file checks mirror
@@ -48,7 +49,7 @@ async function verifyRequester() {
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+  if (authError || !user || !isEmailOnAllowedDomain(user.email)) {
     return {
       error: NextResponse.json(
         { error: "You must be signed in." },

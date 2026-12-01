@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isEmailOnAllowedDomain } from "@/lib/allowed-email-domains";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 import {
   deletionErrorMessage,
@@ -36,7 +37,7 @@ function json(body: unknown, status = 200) {
 async function activeAdminCaller() {
   const supabase = await createClient();
   const { data: auth, error: authError } = await supabase.auth.getUser();
-  if (authError || !auth.user) return { ok: false, response: json({ error: "You must be signed in." }, 401) } as const;
+  if (authError || !auth.user || !isEmailOnAllowedDomain(auth.user.email)) return { ok: false, response: json({ error: "You must be signed in." }, 401) } as const;
   const { data: profile, error } = await supabase
     .from("users")
     .select("role, is_active")

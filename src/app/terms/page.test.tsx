@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ getUser: vi.fn() }))
 vi.mock("@/lib/supabase/server", () => ({
@@ -12,7 +12,12 @@ import TermsPage from "./page"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv("ALLOWED_EMAIL_DOMAINS", "cvsu.edu.ph")
   mocks.getUser.mockResolvedValue({ data: { user: null }, error: null })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe("public Terms page", () => {
@@ -39,7 +44,10 @@ describe("public Terms page", () => {
   })
 
   it("uses only the back link to reflect a valid signed-in user", async () => {
-    mocks.getUser.mockResolvedValueOnce({ data: { user: { id: "user-a" } }, error: null })
+    mocks.getUser.mockResolvedValueOnce({
+      data: { user: { id: "user-a", email: "member@cvsu.edu.ph" } },
+      error: null,
+    })
 
     const html = renderToStaticMarkup(await TermsPage())
 

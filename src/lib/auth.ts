@@ -1,5 +1,6 @@
 import { cache } from "react"
 import { redirect } from "next/navigation"
+import { isEmailOnAllowedDomain } from "@/lib/allowed-email-domains"
 import { createClient } from "@/lib/supabase/server"
 import type { Role } from "@/lib/types"
 
@@ -13,6 +14,9 @@ export const getAuthUser = cache(async () => {
   } = await supabase.auth.getUser()
   if (error) {
     console.error("Failed to get authenticated user:", error)
+    return null
+  }
+  if (!user || !isEmailOnAllowedDomain(user.email)) {
     return null
   }
   return user

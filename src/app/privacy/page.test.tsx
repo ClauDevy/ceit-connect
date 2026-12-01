@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
-import { beforeEach, describe, expect, it, vi } from "vitest"
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 
 const mocks = vi.hoisted(() => ({ getUser: vi.fn() }))
 vi.mock("@/lib/supabase/server", () => ({
@@ -12,7 +12,12 @@ import PrivacyPage from "./page"
 
 beforeEach(() => {
   vi.clearAllMocks()
+  vi.stubEnv("ALLOWED_EMAIL_DOMAINS", "cvsu.edu.ph")
   mocks.getUser.mockResolvedValue({ data: { user: null }, error: null })
+})
+
+afterEach(() => {
+  vi.unstubAllEnvs()
 })
 
 describe("public Privacy Policy page", () => {
@@ -32,8 +37,17 @@ describe("public Privacy Policy page", () => {
   })
 
   it("shows a home link for a signed-in user and falls back to sign-in on auth errors", async () => {
-    mocks.getUser.mockResolvedValueOnce({ data: { user: { id: "user-a" } }, error: null })
+    mocks.getUser.mockResolvedValueOnce({
+      data: { user: { id: "user-a", email: "member@cvsu.edu.ph" } },
+      error: null,
+    })
     expect(renderToStaticMarkup(await PrivacyPage())).toContain("Back to home")
+
+    mocks.getUser.mockResolvedValueOnce({
+      data: { user: { id: "user-b", email: "member@gmail.com" } },
+      error: null,
+    })
+    expect(renderToStaticMarkup(await PrivacyPage())).toContain("Back to sign in")
 
     mocks.getUser.mockRejectedValueOnce(new Error("unavailable"))
     const html = renderToStaticMarkup(await PrivacyPage())

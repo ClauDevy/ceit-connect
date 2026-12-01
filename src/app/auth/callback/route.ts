@@ -1,8 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  getNormalizedEmailDomain,
-  parseAllowedEmailDomains,
-} from "../../../lib/allowed-email-domains";
+import { isEmailOnAllowedDomain } from "../../../lib/allowed-email-domains";
 import { createClient } from "@/lib/supabase/server";
 
 type CallbackClient = Awaited<ReturnType<typeof createClient>>;
@@ -69,15 +66,7 @@ export async function GET(request: Request) {
     return rejectExchangedSession(supabase, origin);
   }
 
-  const allowedDomains = parseAllowedEmailDomains(
-    process.env.ALLOWED_EMAIL_DOMAINS,
-  );
-  const emailDomain = getNormalizedEmailDomain(authEmail);
-  if (
-    allowedDomains.length === 0 ||
-    !emailDomain ||
-    !allowedDomains.includes(emailDomain)
-  ) {
+  if (!isEmailOnAllowedDomain(authEmail)) {
     return rejectExchangedSession(supabase, origin);
   }
 
