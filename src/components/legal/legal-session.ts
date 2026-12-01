@@ -1,3 +1,4 @@
+import { isEmailOnAllowedDomain } from "@/lib/allowed-email-domains"
 import { createClient } from "@/lib/supabase/server"
 
 // The legal pages are public. This only decides whether the back link says
@@ -7,7 +8,7 @@ export async function hasSignedInUser() {
     const supabase = await createClient()
     const { data, error } = await supabase.auth.getUser()
     if (error) return false
-    return Boolean(data.user)
+    return Boolean(data.user && isEmailOnAllowedDomain(data.user.email))
   } catch {
     return false
   }

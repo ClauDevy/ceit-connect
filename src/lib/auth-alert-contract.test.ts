@@ -15,14 +15,17 @@ describe("sign-in alert settlement", () => {
   });
 
   it("notifies the panel before each current sign-in request begins", () => {
-    for (const path of [
-      "src/components/auth/password-sign-in-form.tsx",
-      "src/components/auth/magic-link-form.tsx",
-      "src/components/auth/google-button.tsx",
-    ]) {
+    const cases: Array<[string, string]> = [
+      ["src/components/auth/password-sign-in-form.tsx", 'fetch("/api/auth/password-sign-in"'],
+      ["src/components/auth/magic-link-form.tsx", "createClient()"],
+      ["src/components/auth/google-button.tsx", "createClient()"],
+    ];
+
+    for (const [path, requestStart] of cases) {
       const source = read(path);
       expect(source.indexOf("onAttempt?.()")).toBeGreaterThan(-1);
-      expect(source.indexOf("onAttempt?.()")).toBeLessThan(source.indexOf("createClient()"));
+      expect(source.indexOf(requestStart)).toBeGreaterThan(-1);
+      expect(source.indexOf("onAttempt?.()")).toBeLessThan(source.indexOf(requestStart));
     }
   });
 

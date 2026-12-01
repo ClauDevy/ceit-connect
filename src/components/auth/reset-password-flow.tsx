@@ -8,7 +8,6 @@ import { FormField } from "@/components/ui/form-field"
 import { Input } from "@/components/ui/input"
 import { AuthAlert } from "@/components/auth/auth-alert"
 import { PasswordInput } from "@/components/ui/password-input"
-import { createClient } from "@/lib/supabase/client"
 import { finishAuthentication } from "@/lib/auth-navigation"
 
 type ResetPasswordFlowProps = {
@@ -33,15 +32,19 @@ export function ResetPasswordFlow({ email, onBack }: ResetPasswordFlowProps) {
     setBusy(true)
 
     try {
-      const supabase = createClient()
-      const { error: verifyError } = await supabase.auth.verifyOtp({
-        email,
-        token: code,
-        type: "recovery",
+      const res = await fetch("/api/auth/verify-recovery-code", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, token: code }),
       })
+      const data = await res.json().catch(() => ({}))
 
-      if (verifyError) {
-        setError("That code is incorrect or has expired.")
+      if (!res.ok) {
+        setError(
+          typeof data.error === "string"
+            ? data.error
+            : "That code is incorrect or has expired."
+        )
         return
       }
       setStep("password")

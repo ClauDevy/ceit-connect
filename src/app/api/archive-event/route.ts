@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isEmailOnAllowedDomain } from "@/lib/allowed-email-domains";
 import { createClient } from "@/lib/supabase/server";
 import { isCanonicalUuid } from "@/lib/uuid";
 const TIMESTAMP_PATTERN =
@@ -41,7 +42,7 @@ export async function POST(request: Request) {
     error: authError,
   } = await supabase.auth.getUser();
 
-  if (authError || !user) {
+  if (authError || !user || !isEmailOnAllowedDomain(user.email)) {
     return NextResponse.json({ error: "You must be signed in." }, { status: 401 });
   }
 

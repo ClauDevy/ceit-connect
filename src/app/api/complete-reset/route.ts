@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { isEmailOnAllowedDomain } from "@/lib/allowed-email-domains";
 import { createClient, createServiceRoleClient } from "@/lib/supabase/server";
 
 export async function POST(request: Request) {
@@ -8,6 +9,16 @@ export async function POST(request: Request) {
   } = await supabase.auth.getUser();
 
   if (!user) {
+    return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  }
+
+  if (!isEmailOnAllowedDomain(user.email)) {
+    const { error: signOutError } = await supabase.auth.signOut({
+      scope: "local",
+    });
+    if (signOutError) {
+      console.error("Failed to clear a disallowed-domain recovery session");
+    }
     return NextResponse.json({ error: "Not signed in" }, { status: 401 });
   }
 

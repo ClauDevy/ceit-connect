@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   createClient: vi.fn(),
@@ -39,12 +39,15 @@ function body(events = [{ id: eventId, expectedUpdatedAt: version }], confirmati
   return { events, confirmation };
 }
 
-function caller(profile: unknown = { role: "Admin", is_active: true }) {
+function caller(
+  profile: unknown = { role: "Admin", is_active: true },
+  email = "admin@cvsu.edu.ph",
+) {
   const maybeSingle = vi.fn().mockResolvedValue({ data: profile, error: null });
   const eq = vi.fn(() => ({ maybeSingle }));
   const select = vi.fn(() => ({ eq }));
   mocks.createClient.mockResolvedValue({
-    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: actorId } }, error: null }) },
+    auth: { getUser: vi.fn().mockResolvedValue({ data: { user: { id: actorId, email } }, error: null }) },
     from: vi.fn(() => ({ select })),
   });
 }
@@ -63,6 +66,7 @@ function service(rows: unknown[] = [{ id: eventId, name: "Foundation Week", stat
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.stubEnv("ALLOWED_EMAIL_DOMAINS", "cvsu.edu.ph");
   caller();
   service();
   mocks.runEventStorageCleanupPass.mockResolvedValue({ attempted: 0, done: 0, failed: 0, timedOut: false });
@@ -70,9 +74,20 @@ beforeEach(() => {
   mocks.countPendingCleanupJobs.mockResolvedValue(0);
 });
 
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
+
 describe("event deletion route", () => {
   it("pins the literal route duration to its documented limit", () => {
     expect(maxDuration).toBe(EVENT_DELETION_ROUTE_MAX_DURATION_SECONDS);
+  });
+
+  it("denies callers outside ALLOWED_EMAIL_DOMAINS before service-role creation", async () => {
+    caller({ role: "Admin", is_active: true }, "admin@gmail.com");
+    const response = await POST(request(body()));
+    expect(response.status).toBe(401);
+    expect(mocks.createServiceRoleClient).not.toHaveBeenCalled();
   });
 
   it.each([

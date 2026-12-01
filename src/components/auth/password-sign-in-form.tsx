@@ -7,7 +7,6 @@ import { FormField } from "@/components/ui/form-field"
 import { AuthAlert } from "@/components/auth/auth-alert"
 import { PasswordInput } from "@/components/ui/password-input"
 import { EmailField } from "@/components/auth/email-field"
-import { createClient } from "@/lib/supabase/client"
 import { finishAuthentication } from "@/lib/auth-navigation"
 
 type PasswordSignInFormProps = {
@@ -37,11 +36,19 @@ export function PasswordSignInForm({
     setError("")
 
     try {
-      const supabase = createClient()
-      const { error: signInError } = await supabase.auth.signInWithPassword({ email, password })
+      const res = await fetch("/api/auth/password-sign-in", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      })
+      const data = await res.json().catch(() => ({}))
 
-      if (signInError) {
-        setError("Incorrect email or password.")
+      if (!res.ok) {
+        setError(
+          typeof data.error === "string"
+            ? data.error
+            : "Incorrect email or password."
+        )
         return
       }
 
