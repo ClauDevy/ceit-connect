@@ -1,31 +1,32 @@
 # CEIT Connect
 
-CEIT Connect is the task delegation and tracking system for the CEIT Student Council of Cavite State University. The production site is [ceitconnect.site](https://ceitconnect.site).
+CEIT Connect is the Event Management and Deadline Tracking System for the CEIT Student Council of Cavite State University. The production site is [ceitconnect.site](https://ceitconnect.site).
 
 ## Tech stack
 
-- Next.js 16.3.4 and React 19.2.8
-- TypeScript `^5` and Tailwind CSS `^4`
-- Supabase JS `^2.116.0` with Postgres, Auth, and Row Level Security
-- Vitest `^3.2.4`
+- Next.js and React
+- TypeScript and Tailwind CSS 
+- Supabase JS with Postgres, Auth, and Row Level Security
+- Vitest
 - Web Push 3.6.7
 
 ## Main features
 
-- Event planning and task boards
-- Admin, Co-Admin, and Member roles
-- Committee-based work coordination
-- Activity log
-- In-app notifications and optional device push notifications
+- Event planning, task boards, and task dependencies
+- Admin, Co-Admin, and Member roles with committee-based work coordination
+- Executive Dashboard for Admins and Co-Admins
+- Activity Log with configurable retention (30–730 days), filtered CSV export, and monthly/manual backups
+- In-app notification bell and email notifications for task assignments and deadline reminders (can be switched off in Settings)
+- Installable app with optional device push notifications
 - In-app help at `/help`
 
 ## Getting started
 
 1. Install dependencies with `npm install`.
-2. Create `.env.local` and request the real values from the project owner.
+2. Copy `.env.example` to `.env.local` and request the real values from the project owner.
 3. Start the development server with `npm run dev`.
 
-The application uses exactly these environment variables:
+The application uses these environment variables:
 
 - `NEXT_PUBLIC_SUPABASE_URL`
 - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
@@ -36,6 +37,11 @@ The application uses exactly these environment variables:
 - `PUSH_VAPID_SUBJECT` — server only
 - `PUSH_DB_CAPABILITY` — server only
 - `PUSH_WAKE_SECRET` — server only
+- `RESEND_API_KEY` — server only
+- `EMAIL_FROM` — server only
+- `EMAIL_SITE_URL` — server only
+- `EMAIL_DB_CAPABILITY` — server only
+- `EMAIL_WAKE_SECRET` — server only
 
 Do not commit `.env.local` or share its values.
 
@@ -65,6 +71,16 @@ Start with [PROGRESS](docs/PROGRESS.md), then consult [ARCHITECTURE](docs/ARCHIT
 - The owner applies migrations; an applied migration is never edited.
 - Users are deactivated or anonymized, never hard-deleted.
 - Service-role access stays in verified server-only boundaries; it is never a shortcut around authorization.
+
+## Future work
+
+- Default phase at event creation
+- Notifying Admins and the committee Co-Admin when a member leaves a task
+- Archived event CSV export, with a backup before delete
+- Activity Log backup improvements (longer backup list, cleanup of leftover files, safer backup emails)
+- Read-only history of deleted events, and restoring an event from an exported CSV
+- Temporary delegated access when Admin and Co-Admin are offline
+- Optional daily digest and more email types
 
 ## Credits
 

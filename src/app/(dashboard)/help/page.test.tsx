@@ -64,6 +64,7 @@ describe("Help page role boundary", () => {
     expect(payload).toBeDefined();
     expect(payload?.sections.map((section) => section.id)).not.toContain("leadership");
     expect(payload?.faqs.map((faq) => faq.id)).not.toContain("activity-retention");
+    expect(payload?.faqs.map((faq) => faq.id)).not.toContain("executive-dashboard-cards");
     expect(payload?.faqs.map((faq) => faq.id)).not.toContain("president-committee");
     expect(JSON.stringify(payload)).not.toContain("Co-Admin and Admin only");
     expect(JSON.stringify(payload)).not.toContain("Who can be newly assigned to the President committee?");
@@ -73,6 +74,7 @@ describe("Help page role boundary", () => {
     renderToStaticMarkup(await HelpPage());
 
     expect(mocks.manual?.sections.map((section) => section.id)).toContain("leadership");
+    expect(mocks.manual?.faqs.map((faq) => faq.id)).toContain("executive-dashboard-cards");
     expect(mocks.manual?.faqs.map((faq) => faq.id)).toContain("president-committee");
   });
 });

@@ -8,7 +8,7 @@ Source of truth for *what the system must do*. Where the team deliberately diffe
 - Supabase: Postgres, Auth, Storage, Realtime, SQL triggers.
 - **Zero-cost file storage:** users never upload documents/PDFs. A task's "Your Work" field is a text input where they paste a Google Drive link.
 - **Images (client-side only):** reject files > 2 MB, crop with `react-easy-crop`, compress with `browser-image-compression`, upload only the compressed `.webp/.jpeg`. Profile photos < 500 KB; event banners 1–1.5 MB.
-- **External:** Google Calendar (static "Add to Calendar" link only, no sync), Discord webhooks (not built yet), email.
+- **External:** Google Calendar (static "Add to Calendar" link only, no sync), push notifications, and important email.
 - **Environment separation:** separate Supabase projects for Dev and Prod. The service-role key lives only in server-side env vars and every route using it re-verifies the caller's role.
 
 ### Google Drive PDF preview (build in Phase 3)
@@ -64,11 +64,13 @@ Hiding a nav icon is UX polish, not security. Every UI role check must have a ma
 - **Priorities:** default Medium; auto-escalates to High 24 hours before due; Critical (flashing red) once overdue.
 - **Comments:** per-task thread via react-mentions; `@mention` targets one user; "Heads Up" blasts all assignees.
 
-## 7. Notifications (three levels)
+## 7. Notifications (three channels)
+
+Discord webhooks were cancelled and will not be built. Notifications are in-app, push, and important email:
 
 1. In-app bell (source of truth, `notifications` table).
-2. Discord webhooks for urgent events (unlock, backup request, mention, heads-up) using `<@DiscordID>`. Discord caps ~30 messages/min per channel — queue and debounce, never fire inline per event. *(Not built; may not be built.)*
-3. Email for critical items only: invites plus a daily scheduled warning for "24 hours until overdue" (stay under the free-tier daily cap).
+2. Push notifications (opt-in per device via Web Push with generic lock-screen copy).
+3. Important email via Resend for task assignments, due-soon reminders, and Live Operation call-time reminders (can be switched off in Settings; stays under the free-tier daily cap).
 
 ## 8. UI/UX and branding
 
@@ -134,5 +136,5 @@ Reader additions are normalized immediately so an app deployed before the Prod m
 - **`allowed_viewers uuid[]`** was added to `tasks` so an assignee or committee head can grant extra people access to a confidential task (the sixth condition in `get_task`).
 - **Invites are limited to approved email domains** via the `ALLOWED_EMAIL_DOMAINS` env var (Dev also allows `gmail.com` for testing; Prod will be tightened to the university domain).
 - **Deactivate and Reactivate** are both supported (original described only deactivation).
-- **`discord_id` settings field is deferred** until Discord webhooks are actually scheduled.
+- **Discord webhooks were cancelled** and will not be built; notifications are in-app, push, and important email (no `discord_id` settings field is shown).
 - **Event access:** Drafts are visible to all active Admins and Co-Admins, not only their creator. Any active Admin or Co-Admin may edit or launch any Draft or Active event; Active events cannot return to Draft; only Admins may archive or delete events; `created_by` is immutable; and Archived events cannot be updated or un-archived.
