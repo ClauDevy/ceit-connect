@@ -143,13 +143,72 @@ describe("Help manual interactions", () => {
 
     expect(input.value).toBe("");
   });
+
+  it("finds the important emails and task dependencies entries in Member search", async () => {
+    render(<HelpManual manual={getHelpManualForRole("Member")} />);
+
+    const input = screen.getByLabelText("Search the help center");
+
+    fireEvent.change(input, { target: { value: "important emails" } });
+    await waitFor(() => {
+      const faqButtons = screen.getAllByRole("button", {
+        name: "What important emails does CEIT Connect send, and can I turn them off?",
+      });
+      expect(faqButtons.every((button) => button.getAttribute("aria-expanded") === "true")).toBe(true);
+    });
+    expect(screen.getAllByRole("link", { name: /Important emails/i }).length).toBeGreaterThan(0);
+
+    fireEvent.change(input, { target: { value: "prerequisite cycles" } });
+    await waitFor(() => {
+      const faqButtons = screen.getAllByRole("button", { name: "How do task dependencies work?" });
+      expect(faqButtons.every((button) => button.getAttribute("aria-expanded") === "true")).toBe(true);
+    });
+    expect(screen.getAllByRole("link", { name: /Task dependencies/i }).length).toBeGreaterThan(0);
+  });
+
+  it("finds Executive Dashboard cards in Admin search and hides them from Member search", async () => {
+    const { unmount } = render(<HelpManual manual={getHelpManualForRole("Admin")} />);
+
+    const adminInput = screen.getByLabelText("Search the help center");
+    fireEvent.change(adminInput, { target: { value: "needs attention" } });
+    await waitFor(() => {
+      const faqButtons = screen.getAllByRole("button", {
+        name: "What do the Needs attention and Free to take work cards show on the Executive Dashboard?",
+      });
+      expect(faqButtons.every((button) => button.getAttribute("aria-expanded") === "true")).toBe(true);
+    });
+    expect(screen.getAllByRole("link", { name: /Requests, dashboard and history/i }).length).toBeGreaterThan(0);
+
+    fireEvent.change(adminInput, { target: { value: "free to take work" } });
+    await waitFor(() => {
+      expect(
+        screen.getAllByRole("button", {
+          name: "What do the Needs attention and Free to take work cards show on the Executive Dashboard?",
+        }).length,
+      ).toBeGreaterThan(0);
+    });
+
+    unmount();
+
+    render(<HelpManual manual={getHelpManualForRole("Member")} />);
+    fireEvent.change(screen.getByLabelText("Search the help center"), {
+      target: { value: "free to take work" },
+    });
+    expect(screen.getAllByText(/No results for/).length).toBeGreaterThan(0);
+    expect(
+      screen.queryByText("What do the Needs attention and Free to take work cards show on the Executive Dashboard?"),
+    ).toBeNull();
+  });
 });
 
 describe("Help manual copy boundaries", () => {
-  it("uses the approved President rule and keeps unverified rollout details off screen", () => {
+  it("uses the approved President rule, Admin-configured retention range, and keeps unverified rollout details off screen", () => {
     const adminCopy = JSON.stringify(getHelpManualForRole("Admin"));
 
     expect(adminCopy).toContain("Only Admins can be newly assigned. Existing assignments stay unchanged.");
+    expect(adminCopy).toContain("between **30 and 730 days**");
+    expect(adminCopy).toContain("between 30 and 730 days");
+    expect(adminCopy).not.toMatch(/kept for (\*\*)?30 days(\*\*)?\./);
     expect(adminCopy).not.toMatch(/Manila|Asia\/|timezone/i);
     expect(adminCopy).not.toMatch(/grandfathered Member|rename risk/i);
   });

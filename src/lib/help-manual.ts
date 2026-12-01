@@ -215,6 +215,17 @@ const SECTIONS: readonly HelpManualSection[] = [
         tip: "For Live Operations, the 72 hours are counted from the start: the Call time first, or an older saved due date if there is no Call time.",
       },
       {
+        heading: "Task dependencies",
+        paragraphs: [
+          "A task can wait on one **prerequisite** task before it can move forward. Authorized leaders can choose a prerequisite when adding a task (on the board or in Create/Edit Event) or when editing a task (in Edit Event or on the task page).",
+        ],
+        bullets: [
+          "A prerequisite must be in the **same event**.",
+          "**Cycles** are not allowed — tasks cannot depend on themselves or on each other in a loop.",
+          "A dependent task stays blocked until its prerequisite is **Completed**.",
+        ],
+      },
+      {
         heading: "Confidential tasks",
         paragraphs: [
           "Admins and the Co-Admin of the task's committee can see everything in a confidential task. The people assigned to it, and anyone added as an extra viewer, may see it too.",
@@ -272,6 +283,16 @@ const SECTIONS: readonly HelpManualSection[] = [
           "A grouped message only tells you **how many** tasks are involved, not their titles. Open the bell to see each one.",
         ],
       },
+      {
+        heading: "Important emails",
+        paragraphs: [
+          "CEIT Connect can email you about **new task assignments**, **due-soon reminders**, and **Live Operation call-time reminders**.",
+        ],
+        bullets: [
+          "Emails for **confidential tasks** stay generic and never include the task title.",
+          "You can switch these emails on or off in **Settings** under **Important emails**.",
+        ],
+      },
     ],
   },
   {
@@ -320,7 +341,9 @@ const SECTIONS: readonly HelpManualSection[] = [
           "Authorized Admins and the task committee's Co-Admin can approve or deny a Member's leave request. Nobody can resolve their own request.",
           "A volunteer offer can be accepted by an authorized leader or the task's main owner, but nobody can accept their own offer.",
           "The Executive Dashboard separates overdue work, work due within 24 hours, at-risk work, running work, and everything else, using each task's effective timing.",
-          "Activity Log entries are kept for **30 days**. Confidential task information stays hidden from anyone without access.",
+          "The **Needs attention** card highlights urgent items. It turns **red** when something in it is overdue, and **amber** when nothing is overdue and something is due within 24 hours.",
+          "The **Free to take work** card lists active officers and members with two or fewer council-wide open tasks, and collapses to a short note when no work needs an owner.",
+          "Activity Log entries are kept for a period set by the Admins, between **30 and 730 days**. The current period is shown at the top of the Activity Log page. Confidential task information stays hidden from anyone without access.",
         ],
       },
       {
@@ -440,6 +463,24 @@ const FAQS: readonly HelpManualFaq[] = [
     roles: EVERYONE,
   },
   {
+    id: "important-emails",
+    question: "What important emails does CEIT Connect send, and can I turn them off?",
+    answer: [
+      "CEIT Connect sends emails for task assignments, due-soon reminders, and Live Operation call-time reminders. Emails for confidential tasks stay generic and hide the task title.",
+      "You can switch these emails off in **Settings** under **Important emails**.",
+    ],
+    roles: EVERYONE,
+  },
+  {
+    id: "task-dependencies",
+    question: "How do task dependencies work?",
+    answer: [
+      "Authorized leaders can choose one prerequisite task when adding or editing a task. The prerequisite must be in the same event, and cycles (tasks depending on themselves or each other in a loop) are not allowed.",
+      "A dependent task stays blocked until its prerequisite is completed.",
+    ],
+    roles: EVERYONE,
+  },
+  {
     id: "removed-account",
     question: "What happens to my tasks if I'm removed from the organization?",
     answer: [
@@ -450,7 +491,18 @@ const FAQS: readonly HelpManualFaq[] = [
   {
     id: "activity-retention",
     question: "How long does the Activity Log keep entries?",
-    answer: ["Activity Log entries are kept for 30 days."],
+    answer: [
+      "Activity Log entries are kept for a period set by the Admins, between 30 and 730 days. The current period is shown at the top of the Activity Log page.",
+    ],
+    roles: LEADERSHIP,
+  },
+  {
+    id: "executive-dashboard-cards",
+    question: "What do the Needs attention and Free to take work cards show on the Executive Dashboard?",
+    answer: [
+      "The **Needs attention** card lists urgent work. It turns **red** when something in it is overdue, and **amber** when nothing is overdue and something is due within 24 hours.",
+      "The **Free to take work** card lists active officers and members with two or fewer council-wide open tasks so leaders can spot who has capacity. When no work needs an owner, it collapses to a short summary line.",
+    ],
     roles: LEADERSHIP,
   },
   {
