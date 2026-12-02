@@ -72,6 +72,12 @@ import {
   useBackNavigationGuard,
 } from "@/hooks/use-modal-history";
 import {
+  formatTaskCalendarDate,
+  getTaskDateFloorProblem,
+  getTaskPrerequisiteDateConflicts,
+  getTaskPrerequisiteScheduleFromDraft,
+} from "@/lib/tasks/active-task-ui";
+import {
   initializePhaseDisclosure,
   reconcilePhaseDisclosureAfterRefresh,
   revealReopenedPhase,
@@ -440,10 +446,69 @@ export function EventForm({
     : 0;
   const selectAllVisibleExceedsLimit =
     !allVisibleAssigneesSelected && selectedWithAllVisibleCount > 100;
-  const editedTaskStatus = taskEditor?.taskId
+  const editedOriginalTask = taskEditor?.taskId
     ? phases
         .find((phase) => phase.id === taskEditor.phaseId)
-        ?.tasks.find((task) => task.id === taskEditor.taskId)?.status ?? null
+        ?.tasks.find((task) => task.id === taskEditor.taskId) ?? null
+    : null;
+  const editedTaskStatus = editedOriginalTask?.status ?? null;
+  const taskEditorMode: "add" | "edit" = editedOriginalTask?.persisted
+    ? "edit"
+    : "add";
+  const editedPrerequisiteChanged = Boolean(
+    taskEditor &&
+      editedOriginalTask?.persisted &&
+      (taskEditor.draft.dependsOnTaskId !==
+        editedOriginalTask.dependsOnTaskId ||
+        taskEditor.draft.dependsOnClientKey !==
+          editedOriginalTask.dependsOnClientKey),
+  );
+  const selectedPrerequisiteSchedule = (() => {
+    if (!taskEditor) return null;
+    const prerequisiteId =
+      taskEditor.draft.dependsOnTaskId ?? taskEditor.draft.dependsOnClientKey;
+    if (!prerequisiteId) return null;
+    if (taskEditor.draft.dependsOnTaskId) {
+      const savedOption = savedDependencyOptions.find(
+        (option) => option.id === taskEditor.draft.dependsOnTaskId,
+      );
+      if (
+        savedOption &&
+        !savedOption.canEdit &&
+        savedOption.label === "Confidential Task"
+      ) {
+        return null;
+      }
+    }
+    const prerequisiteTask = phases
+      .flatMap((phase) => phase.tasks)
+      .find((task) => task.id === prerequisiteId);
+    return getTaskPrerequisiteScheduleFromDraft(prerequisiteTask);
+  })();
+  const taskEditorPrerequisiteConflicts = taskEditor
+    ? getTaskPrerequisiteDateConflicts({
+        draft: {
+          taskType: taskEditor.draft.taskType,
+          dueDate: taskEditor.draft.dueDate,
+          dutyDate: taskEditor.draft.callDate,
+          endDate: taskEditor.draft.endDate,
+          endTime: taskEditor.draft.endTime,
+        },
+        prerequisite: selectedPrerequisiteSchedule,
+        active: taskEditorMode === "add" || editedPrerequisiteChanged,
+      })
+    : {};
+  const initialTaskSchedule = editedOriginalTask?.persisted
+    ? {
+        dueDate: editedOriginalTask.dueDate,
+        callDate: editedOriginalTask.callDate,
+        endDate: getEventTaskEndDateInputValue({
+          callDate: editedOriginalTask.callDate,
+          endDate: editedOriginalTask.endDate,
+          endTime: editedOriginalTask.endTime,
+        }),
+        endTime: editedOriginalTask.endTime,
+      }
     : null;
 
   function selectFormTab(nextTab: "fundamentals" | "tasks") {
@@ -886,6 +951,46 @@ export function EventForm({
           .find((phase) => phase.id === taskEditor.phaseId)
           ?.tasks.find((task) => task.id === taskEditor.taskId)
       : null;
+    const dateFloorProblem = getTaskDateFloorProblem({
+      mode: originalTask?.persisted ? "edit" : "add",
+      draft: {
+        taskType: taskEditor.draft.taskType,
+        dueDate: taskEditor.draft.dueDate,
+        dutyDate: taskEditor.draft.callDate,
+        callTime: taskEditor.draft.callTime,
+        endDate: taskEditor.draft.endDate,
+        endTime: taskEditor.draft.endTime,
+      },
+      initialDraft: originalTask?.persisted
+        ? {
+            taskType: originalTask.taskType,
+            dueDate: originalTask.dueDate,
+            dutyDate: originalTask.callDate,
+            callTime: originalTask.callTime,
+            endDate: getEventTaskEndDateInputValue({
+              callDate: originalTask.callDate,
+              endDate: originalTask.endDate,
+              endTime: originalTask.endTime,
+            }),
+            endTime: originalTask.endTime,
+          }
+        : null,
+      today: null,
+      eventStartDate: startDate || null,
+      prerequisite: selectedPrerequisiteSchedule,
+      prerequisiteChanged: editedPrerequisiteChanged,
+    });
+    if (dateFloorProblem) {
+      revealTaskProblem(
+        dateFloorProblem.field === "dueDate"
+          ? "due-date"
+          : dateFloorProblem.field === "dutyDate"
+            ? "call-date"
+            : "end-date",
+        dateFloorProblem.message,
+      );
+      return;
+    }
     const submittedDueDate = getEventTaskDueDateForSubmission(
       taskEditor.draft,
       originalTask?.dueDate ?? null,
@@ -899,7 +1004,7 @@ export function EventForm({
           taskEditor.draft.taskType === "LiveOperation" &&
           taskEditor.draft.callDate > endDate &&
           (!originalTask || taskEditor.draft.callDate !== originalTask.callDate || taskEditor.draft.callTime !== originalTask.callTime)
-            ? "call date"
+            ? "duty date"
             : null,
           taskEditor.draft.taskType === "LiveOperation" &&
           taskEditor.draft.endDate > endDate &&
@@ -910,8 +1015,8 @@ export function EventForm({
       : [];
     if (scheduleAfterEnd.length > 0) {
       revealTaskProblem(
-        scheduleAfterEnd[0] === "due date" ? "due-date" : scheduleAfterEnd[0] === "call date" ? "call-date" : "end-date",
-        `The task ${scheduleAfterEnd.join(" and ")} cannot be after the event end date (${endDate}).`,
+        scheduleAfterEnd[0] === "due date" ? "due-date" : scheduleAfterEnd[0] === "duty date" ? "call-date" : "end-date",
+        `The ${scheduleAfterEnd[0]} cannot be after the event end date (${formatTaskCalendarDate(endDate)}).`,
       );
       return;
     }
@@ -1443,7 +1548,13 @@ export function EventForm({
         open={taskDialogOpen}
         taskEditor={taskEditor}
         taskDialogScrollRef={taskDialogScrollRef}
+        startDate={startDate}
         endDate={endDate}
+        taskEditorMode={taskEditorMode}
+        initialTaskSchedule={initialTaskSchedule}
+        prerequisiteDate={selectedPrerequisiteSchedule?.date ?? null}
+        prerequisiteChanged={editedPrerequisiteChanged}
+        prerequisiteConflicts={taskEditorPrerequisiteConflicts}
         role={role}
         taskCommittees={taskCommittees}
         committeeItems={committeeItems}

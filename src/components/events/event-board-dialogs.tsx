@@ -162,6 +162,7 @@ export function EventBoardDialogs({
           }}
           mode={taskDialog.mode}
           eventId={taskDialog.mode === "add" ? event.id : undefined}
+          eventStartDate={event.start_date}
           eventEndDate={event.end_date}
           taskId={taskDialog.mode === "edit" ? taskDialog.taskId : undefined}
           defaultPhase={selectedPhase}

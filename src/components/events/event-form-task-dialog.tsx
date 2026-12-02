@@ -23,6 +23,10 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import {
+  getActiveTaskDateInputMin,
+  type TaskDateField,
+} from "@/lib/tasks/active-task-ui";
 import type { Committee, Role } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import type {
@@ -36,7 +40,18 @@ type EventFormTaskDialogProps = {
   open: boolean;
   taskEditor: TaskEditor | null;
   taskDialogScrollRef: RefObject<HTMLDivElement | null>;
+  startDate: string;
   endDate: string;
+  taskEditorMode: "add" | "edit";
+  initialTaskSchedule: {
+    dueDate: string;
+    callDate: string;
+    endDate: string;
+    endTime: string;
+  } | null;
+  prerequisiteDate: string | null;
+  prerequisiteChanged: boolean;
+  prerequisiteConflicts: Partial<Record<TaskDateField, string>>;
   role: Extract<Role, "Admin" | "Co-Admin">;
   taskCommittees: Committee[];
   committeeItems: { value: string; label: string }[];
@@ -66,7 +81,13 @@ export function EventFormTaskDialog({
   open,
   taskEditor,
   taskDialogScrollRef,
+  startDate,
   endDate,
+  taskEditorMode,
+  initialTaskSchedule,
+  prerequisiteDate,
+  prerequisiteChanged,
+  prerequisiteConflicts,
   role,
   taskCommittees,
   committeeItems,
@@ -91,6 +112,12 @@ export function EventFormTaskDialog({
   dependencyOptions,
   showDependency,
 }: EventFormTaskDialogProps) {
+  const prerequisiteConflictMessage =
+    prerequisiteConflicts.dueDate ??
+    prerequisiteConflicts.dutyDate ??
+    prerequisiteConflicts.endDate ??
+    null;
+
   return (
     <Dialog
       open={open}
@@ -204,42 +231,60 @@ export function EventFormTaskDialog({
                 </FormField>
               </div>
               {showDependency ? (
-                <FormField label="Depends on (optional)">
-                  {(control) => {
-                    const value = taskEditor.draft.dependsOnTaskId ?? taskEditor.draft.dependsOnClientKey ?? "none";
-                    return (
-                      <Select
-                        items={[{ value: "none", label: "No prerequisite" }, ...dependencyOptions.map((option) => ({ value: option.id, label: option.label }))]}
-                        value={value}
-                        onValueChange={(next) => {
-                          const option = dependencyOptions.find((candidate) => candidate.id === next);
-                          updateTaskDraft({
-                            dependsOnTaskId: option?.persisted ? option.id : null,
-                            dependsOnClientKey: option && !option.persisted ? option.id : null,
-                          });
-                        }}
-                      >
-                        <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="none">No prerequisite</SelectItem>
-                          {dependencyOptions.map((option) => <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>)}
-                        </SelectContent>
-                      </Select>
-                    );
-                  }}
-                </FormField>
+                <div className="grid gap-2">
+                  <FormField label="Depends on (optional)">
+                    {(control) => {
+                      const value = taskEditor.draft.dependsOnTaskId ?? taskEditor.draft.dependsOnClientKey ?? "none";
+                      return (
+                        <Select
+                          items={[{ value: "none", label: "No prerequisite" }, ...dependencyOptions.map((option) => ({ value: option.id, label: option.label }))]}
+                          value={value}
+                          onValueChange={(next) => {
+                            const option = dependencyOptions.find((candidate) => candidate.id === next);
+                            updateTaskDraft({
+                              dependsOnTaskId: option?.persisted ? option.id : null,
+                              dependsOnClientKey: option && !option.persisted ? option.id : null,
+                            });
+                          }}
+                        >
+                          <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="none">No prerequisite</SelectItem>
+                            {dependencyOptions.map((option) => <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>)}
+                          </SelectContent>
+                        </Select>
+                      );
+                    }}
+                  </FormField>
+                  {prerequisiteConflictMessage ? (
+                    <InlineAlert>{prerequisiteConflictMessage}</InlineAlert>
+                  ) : null}
+                </div>
               ) : null}
             </SectionEnter>
 
             <SectionEnter as="section" index={1} className="grid gap-4 border-b pb-5">
               <SectionHeading icon={<CalendarDays aria-hidden />} title="Schedule" />
               {taskEditor.draft.taskType === "Deliverable" ? (
-                <FormField label="Due date" hint="Optional">
+                <FormField
+                  label="Due date"
+                  hint="Optional"
+                  error={prerequisiteConflicts.dueDate ?? null}
+                >
                   {(control) => (
                     <Input
                       {...control}
                       data-task-field="due-date"
                       type="date"
+                      min={getActiveTaskDateInputMin({
+                        mode: taskEditorMode,
+                        value: taskEditor.draft.dueDate,
+                        initialValue: initialTaskSchedule?.dueDate ?? null,
+                        today: null,
+                        eventStartDate: startDate || null,
+                        prerequisiteDate,
+                        prerequisiteChanged,
+                      })}
                       max={endDate || undefined}
                       value={taskEditor.draft.dueDate}
                       onChange={(event) =>
@@ -257,12 +302,24 @@ export function EventFormTaskDialog({
                     choose both a Duty date and Call time.
                   </InlineAlert>
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                    <FormField label="Duty date">
+                    <FormField
+                      label="Duty date"
+                      error={prerequisiteConflicts.dutyDate ?? null}
+                    >
                       {(control) => (
                         <Input
                           {...control}
                           data-task-field="call-date"
                           type="date"
+                          min={getActiveTaskDateInputMin({
+                            mode: taskEditorMode,
+                            value: taskEditor.draft.callDate,
+                            initialValue: initialTaskSchedule?.callDate ?? null,
+                            today: null,
+                            eventStartDate: startDate || null,
+                            prerequisiteDate,
+                            prerequisiteChanged,
+                          })}
                           max={endDate || undefined}
                           value={taskEditor.draft.callDate}
                           onChange={(event) =>
@@ -284,13 +341,30 @@ export function EventFormTaskDialog({
                         />
                       )}
                     </FormField>
-                    <FormField label="End date" hint="Optional · leave blank for the Duty date">
+                    <FormField
+                      label="End date"
+                      hint="Optional · leave blank for the Duty date"
+                      error={prerequisiteConflicts.endDate ?? null}
+                    >
                       {(control) => (
                         <Input
                           {...control}
                           data-task-field="end-date"
                           type="date"
-                          min={taskEditor.draft.callDate || undefined}
+                          min={getActiveTaskDateInputMin({
+                            mode: taskEditorMode,
+                            value: taskEditor.draft.endTime
+                              ? taskEditor.draft.endDate || taskEditor.draft.callDate
+                              : taskEditor.draft.endDate,
+                            initialValue: initialTaskSchedule?.endTime
+                              ? initialTaskSchedule.endDate || initialTaskSchedule.callDate
+                              : initialTaskSchedule?.endDate ?? null,
+                            today: null,
+                            eventStartDate: startDate || null,
+                            prerequisiteDate,
+                            prerequisiteChanged,
+                            relatedMin: taskEditor.draft.callDate || undefined,
+                          })}
                           max={endDate || undefined}
                           value={taskEditor.draft.endDate}
                           onChange={(event) =>
