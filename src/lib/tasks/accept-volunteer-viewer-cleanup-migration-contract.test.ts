@@ -162,15 +162,19 @@ describe("accept-volunteer allowed_viewers cleanup migration contract", () => {
       "create or replace function public.accept_task_volunteer(",
       "alter function public.accept_task_volunteer(uuid, uuid) owner to postgres;",
     );
+    const assigneeSet =
+      "perform pg_catalog.set_config(\n    'ceit_connect.task_assignee_writer', 'accept_task_volunteer', true\n  );";
+    const accessSet =
+      "perform pg_catalog.set_config(\n    'ceit_connect.task_access_writer', 'accept_task_volunteer', true\n  );";
+    const assigneeClear =
+      "perform pg_catalog.set_config('ceit_connect.task_assignee_writer', '', true);";
+    const accessClear =
+      "perform pg_catalog.set_config('ceit_connect.task_access_writer', '', true);";
 
     expect(body).toContain("volatile\nsecurity definer\nset search_path = ''");
     expect(body).toContain("errcode = 'CCB11'");
-    expect(body).toContain(
-      "perform pg_catalog.set_config(\n    'ceit_connect.task_assignee_writer', 'accept_task_volunteer', true\n  );",
-    );
-    expect(body).toContain(
-      "perform pg_catalog.set_config(\n    'ceit_connect.task_access_writer', 'accept_task_volunteer', true\n  );",
-    );
+    expect(body).toContain(assigneeSet);
+    expect(body).toContain(accessSet);
     expect(body).toContain(
       "allowed_viewers = pg_catalog.array_remove(\n        task_row.allowed_viewers, p_user_id\n      )",
     );
@@ -184,6 +188,46 @@ describe("accept-volunteer allowed_viewers cleanup migration contract", () => {
         /perform pg_catalog\.set_config\('ceit_connect\.task_access_writer', '', true\);/g,
       ),
     ).toHaveLength(2);
+
+    const taskUpdates = Array.from(
+      body.matchAll(/update\s+public\.tasks\b[\s\S]*?;/gi),
+    );
+    expect(taskUpdates).toHaveLength(1);
+    const updateMatch = taskUpdates[0];
+    const updateSql = updateMatch[0];
+    const updateStart = updateMatch.index ?? -1;
+    const updateEnd = updateStart + updateSql.length;
+
+    const setClauseMatch = updateSql.match(/\bset\b([\s\S]*?)\bwhere\b/i);
+    expect(setClauseMatch).not.toBeNull();
+    const setClause = setClauseMatch![1];
+    expect(setClause).toMatch(
+      /assist_assignees\s*=\s*pg_catalog\.array_append\(\s*task_row\.assist_assignees\s*,\s*p_user_id\s*\)/i,
+    );
+    expect(setClause).toMatch(
+      /allowed_viewers\s*=\s*pg_catalog\.array_remove\(\s*task_row\.allowed_viewers\s*,\s*p_user_id\s*\)/i,
+    );
+
+    const assigneeSetIdx = body.indexOf(assigneeSet);
+    const accessSetIdx = body.indexOf(accessSet);
+    const exceptionIdx = body.indexOf("\nexception\n");
+    const normalAssigneeClearIdx = body.indexOf(assigneeClear);
+    const normalAccessClearIdx = body.indexOf(accessClear);
+    const exceptionAssigneeClearIdx = body.lastIndexOf(assigneeClear);
+    const exceptionAccessClearIdx = body.lastIndexOf(accessClear);
+
+    expect(assigneeSetIdx).toBeGreaterThan(-1);
+    expect(accessSetIdx).toBeGreaterThan(-1);
+    expect(exceptionIdx).toBeGreaterThan(updateEnd);
+    expect(assigneeSetIdx).toBeLessThan(updateStart);
+    expect(accessSetIdx).toBeLessThan(updateStart);
+    expect(normalAssigneeClearIdx).toBeGreaterThan(updateEnd);
+    expect(normalAccessClearIdx).toBeGreaterThan(updateEnd);
+    expect(normalAssigneeClearIdx).toBeLessThan(exceptionIdx);
+    expect(normalAccessClearIdx).toBeLessThan(exceptionIdx);
+    expect(exceptionAssigneeClearIdx).toBeGreaterThan(exceptionIdx);
+    expect(exceptionAccessClearIdx).toBeGreaterThan(exceptionIdx);
+
     expect(migration).toContain(
       "alter function public.accept_task_volunteer(uuid, uuid) owner to postgres;\nrevoke all on function public.accept_task_volunteer(uuid, uuid)\nfrom public, anon, authenticated;\ngrant execute on function public.accept_task_volunteer(uuid, uuid)\nto authenticated;",
     );
