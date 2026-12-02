@@ -182,12 +182,37 @@ const ccb06Expected: Record<TaskBackupAction, string> = {
   accept: "That offer is no longer pending.",
 };
 
+const actionFallbackExpected: Record<TaskBackupAction, string> = {
+  claim: "The task could not be claimed. Please try again.",
+  "toggle-backup": "The backup request could not be changed. Please try again.",
+  volunteer: "You could not volunteer for this task. Please try again.",
+  withdraw: "Your volunteer offer could not be withdrawn. Please try again.",
+  accept: "The volunteer could not be accepted. Please try again.",
+};
+
+const ccb11Expected: Record<TaskBackupAction, string> = {
+  ...actionFallbackExpected,
+  accept: "You cannot accept your own volunteer offer.",
+};
+
+const ccp01Expected: Record<TaskBackupAction, string> = {
+  ...actionFallbackExpected,
+  accept:
+    "That person already has access or a role on this task. Refresh and try again.",
+};
+
 describe("action-aware Step 8 error mapping", () => {
   for (const action of TASK_BACKUP_ACTIONS) {
     for (const code of TASK_BACKUP_ERROR_CODES) {
       it(`maps ${action} + ${code}`, () => {
         const expected =
-          code === "CCB06" ? ccb06Expected[action] : sharedExpected[code];
+          code === "CCB06"
+            ? ccb06Expected[action]
+            : code === "CCB11"
+              ? ccb11Expected[action]
+              : code === "CCP01"
+                ? ccp01Expected[action]
+                : sharedExpected[code];
         expect(getTaskBackupErrorMessage(action, { code })).toBe(expected);
       });
     }
