@@ -138,6 +138,119 @@ export function prepareActiveTaskEditSubmission(
     : normalized;
 }
 
+export type TaskDateField = "dueDate" | "dutyDate" | "endDate";
+
+export type TaskPrerequisiteSchedule = {
+  date: string;
+  kind: "due" | "duty";
+};
+
+export type TaskDateFloorReason =
+  | { kind: "today"; date: string }
+  | { kind: "eventStart"; date: string }
+  | { kind: "prerequisite"; date: string; prerequisiteKind: "due" | "duty" };
+
+type TaskDateScheduleValues = {
+  taskType: "Deliverable" | "LiveOperation";
+  dueDate: string;
+  dutyDate: string;
+  callTime: string;
+  endDate: string;
+  endTime: string;
+};
+
+const TASK_DATE_FIELD_LABELS: Record<TaskDateField, string> = {
+  dueDate: "due date",
+  dutyDate: "duty date",
+  endDate: "end date",
+};
+
+const taskCalendarDateFormatter = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function formatTaskCalendarDate(value: string) {
+  return formatDateSafe(taskCalendarDateFormatter, value, value);
+}
+
+export function getTaskPrerequisiteScheduleFromDetail(
+  detail:
+    | Pick<TaskDetail, "is_masked" | "task_type" | "due_date" | "call_time">
+    | null,
+): TaskPrerequisiteSchedule | null {
+  if (!detail || detail.is_masked || !detail.task_type) return null;
+  if (detail.task_type === "LiveOperation") {
+    const callDate = splitAppTimestamp(detail.call_time)?.date ?? "";
+    return callDate ? { date: callDate, kind: "duty" } : null;
+  }
+  const dueDate = detail.due_date?.slice(0, 10) ?? "";
+  return dueDate ? { date: dueDate, kind: "due" } : null;
+}
+
+export function getTaskPrerequisiteScheduleFromDraft(
+  task:
+    | {
+        taskType: "Deliverable" | "LiveOperation";
+        dueDate: string;
+        callDate: string;
+      }
+    | null
+    | undefined,
+): TaskPrerequisiteSchedule | null {
+  if (!task) return null;
+  if (task.taskType === "LiveOperation") {
+    return task.callDate ? { date: task.callDate, kind: "duty" } : null;
+  }
+  return task.dueDate ? { date: task.dueDate, kind: "due" } : null;
+}
+
+export function getEffectiveTaskDateFloor({
+  today,
+  eventStartDate,
+  prerequisite,
+}: {
+  today?: string | null;
+  eventStartDate?: string | null;
+  prerequisite?: TaskPrerequisiteSchedule | null;
+}): TaskDateFloorReason | null {
+  let floor: TaskDateFloorReason | null = null;
+  const apply = (candidate: TaskDateFloorReason) => {
+    if (!floor || candidate.date > floor.date) {
+      floor = candidate;
+    }
+  };
+  if (today) apply({ kind: "today", date: today });
+  if (eventStartDate) apply({ kind: "eventStart", date: eventStartDate });
+  if (prerequisite?.date) {
+    apply({
+      kind: "prerequisite",
+      date: prerequisite.date,
+      prerequisiteKind: prerequisite.kind,
+    });
+  }
+  return floor;
+}
+
+export function formatTaskDateFloorMessage(
+  field: TaskDateField,
+  floor: TaskDateFloorReason,
+): string {
+  const label = TASK_DATE_FIELD_LABELS[field];
+  if (floor.kind === "today") {
+    return `Choose today or a later ${label}.`;
+  }
+  const formattedDate = formatTaskCalendarDate(floor.date);
+  if (floor.kind === "eventStart") {
+    return `The ${label} cannot be before the event start date (${formattedDate}).`;
+  }
+  const prerequisiteLabel =
+    floor.prerequisiteKind === "duty" ? "duty date" : "due date";
+  return `The ${label} cannot be before the prerequisite's ${prerequisiteLabel} (${formattedDate}).`;
+}
+
 export function getActiveTaskDateInputMax({
   mode,
   value,
@@ -165,24 +278,183 @@ export function getActiveTaskDateInputMin({
   value,
   initialValue,
   today,
+  eventStartDate,
+  prerequisiteDate,
+  prerequisiteChanged = false,
   relatedMin,
 }: {
   mode: "add" | "edit";
   value: string;
   initialValue: string | null;
-  today: string;
+  today?: string | null;
+  eventStartDate?: string | null;
+  prerequisiteDate?: string | null;
+  prerequisiteChanged?: boolean;
   relatedMin?: string;
-}) {
-  const grandfatheredValue =
-    mode === "edit" &&
-    value !== "" &&
-    value === initialValue &&
-    value < today
-      ? value
-      : today;
-  return relatedMin && relatedMin > grandfatheredValue
-    ? relatedMin
-    : grandfatheredValue;
+}): string | undefined {
+  const floor = getEffectiveTaskDateFloor({
+    today,
+    eventStartDate,
+    prerequisite: prerequisiteDate
+      ? { date: prerequisiteDate, kind: "due" }
+      : null,
+  })?.date;
+
+  const unchangedSavedDate =
+    mode === "edit" && value !== "" && value === initialValue;
+  const blockedByReplacementPrerequisite =
+    prerequisiteChanged &&
+    Boolean(prerequisiteDate) &&
+    value < prerequisiteDate!;
+
+  let baseMin: string | undefined = floor;
+  if (
+    unchangedSavedDate &&
+    !blockedByReplacementPrerequisite &&
+    floor &&
+    value < floor
+  ) {
+    baseMin = value;
+  }
+
+  if (relatedMin && (!baseMin || relatedMin > baseMin)) {
+    return relatedMin;
+  }
+  return baseMin;
+}
+
+export function getTaskDateFloorProblem({
+  mode,
+  draft,
+  initialDraft,
+  today,
+  eventStartDate,
+  prerequisite,
+  prerequisiteChanged = false,
+}: {
+  mode: "add" | "edit";
+  draft: TaskDateScheduleValues;
+  initialDraft: TaskDateScheduleValues | null;
+  today?: string | null;
+  eventStartDate?: string | null;
+  prerequisite?: TaskPrerequisiteSchedule | null;
+  prerequisiteChanged?: boolean;
+}): { field: TaskDateField; message: string } | null {
+  const floor = getEffectiveTaskDateFloor({
+    today,
+    eventStartDate,
+    prerequisite,
+  });
+  if (!floor) return null;
+
+  const effectiveEndDate = (value: TaskDateScheduleValues) =>
+    value.taskType === "LiveOperation"
+      ? value.endDate || (value.endTime ? value.dutyDate : "")
+      : "";
+
+  const candidates: Array<{
+    field: TaskDateField;
+    value: string;
+    initialValue: string;
+  }> = [
+    {
+      field: "dueDate",
+      value:
+        draft.taskType === "Deliverable"
+          ? draft.dueDate
+          : mode === "edit"
+            ? initialDraft?.dueDate ?? ""
+            : "",
+      initialValue:
+        initialDraft?.taskType === "Deliverable" || mode === "edit"
+          ? initialDraft?.dueDate ?? ""
+          : "",
+    },
+    {
+      field: "dutyDate",
+      value: draft.taskType === "LiveOperation" ? draft.dutyDate : "",
+      initialValue:
+        initialDraft?.taskType === "LiveOperation"
+          ? initialDraft.dutyDate
+          : "",
+    },
+    {
+      field: "endDate",
+      value: effectiveEndDate(draft),
+      initialValue: initialDraft ? effectiveEndDate(initialDraft) : "",
+    },
+  ];
+
+  for (const candidate of candidates) {
+    if (!candidate.value) continue;
+    const changed =
+      mode === "add" ||
+      !initialDraft ||
+      candidate.value !== candidate.initialValue;
+    if (changed && candidate.value < floor.date) {
+      return {
+        field: candidate.field,
+        message: formatTaskDateFloorMessage(candidate.field, floor),
+      };
+    }
+    if (
+      !changed &&
+      prerequisiteChanged &&
+      prerequisite?.date &&
+      (candidate.field !== "dueDate" || draft.taskType === "Deliverable") &&
+      candidate.value < prerequisite.date
+    ) {
+      return {
+        field: candidate.field,
+        message: formatTaskDateFloorMessage(candidate.field, {
+          kind: "prerequisite",
+          date: prerequisite.date,
+          prerequisiteKind: prerequisite.kind,
+        }),
+      };
+    }
+  }
+  return null;
+}
+
+export function getTaskPrerequisiteDateConflicts({
+  draft,
+  prerequisite,
+  active,
+}: {
+  draft: Pick<
+    TaskDateScheduleValues,
+    "taskType" | "dueDate" | "dutyDate" | "endDate" | "endTime"
+  >;
+  prerequisite: TaskPrerequisiteSchedule | null;
+  active: boolean;
+}): Partial<Record<TaskDateField, string>> {
+  if (!active || !prerequisite?.date) return {};
+  const floor: TaskDateFloorReason = {
+    kind: "prerequisite",
+    date: prerequisite.date,
+    prerequisiteKind: prerequisite.kind,
+  };
+  const conflicts: Partial<Record<TaskDateField, string>> = {};
+  if (draft.taskType === "Deliverable") {
+    if (draft.dueDate && draft.dueDate < prerequisite.date) {
+      conflicts.dueDate = formatTaskDateFloorMessage("dueDate", floor);
+    }
+    return conflicts;
+  }
+  if (draft.dutyDate && draft.dutyDate < prerequisite.date) {
+    conflicts.dutyDate = formatTaskDateFloorMessage("dutyDate", floor);
+  }
+  const effectiveEndDate =
+    draft.endDate || (draft.endTime ? draft.dutyDate : "");
+  if (
+    effectiveEndDate &&
+    effectiveEndDate < prerequisite.date &&
+    (draft.endDate !== "" || !conflicts.dutyDate)
+  ) {
+    conflicts.endDate = formatTaskDateFloorMessage("endDate", floor);
+  }
+  return conflicts;
 }
 
 export function getActiveTaskEventEndProblem({
@@ -197,13 +469,14 @@ export function getActiveTaskEventEndProblem({
   eventEndDate: string | null;
 }) {
   if (!eventEndDate) return null;
+  const formattedEndDate = formatTaskCalendarDate(eventEndDate);
   const dueDateChanged =
     draft.taskType === "Deliverable" &&
     (mode === "add" || !initialDraft || draft.dueDate !== initialDraft.dueDate);
   if (draft.taskType === "Deliverable" && dueDateChanged && draft.dueDate > eventEndDate) {
     return {
       field: "dueDate" as const,
-      message: `The due date cannot be after the event end date (${eventEndDate}).`,
+      message: `The due date cannot be after the event end date (${formattedEndDate}).`,
     };
   }
   const dutyDateChanged =
@@ -229,7 +502,7 @@ export function getActiveTaskEventEndProblem({
   ) {
     return {
       field: "dutyDate" as const,
-      message: `The duty date cannot be after the event end date (${eventEndDate}).`,
+      message: `The duty date cannot be after the event end date (${formattedEndDate}).`,
     };
   }
   if (
@@ -240,7 +513,7 @@ export function getActiveTaskEventEndProblem({
   ) {
     return {
       field: "endDate" as const,
-      message: `The end date cannot be after the event end date (${eventEndDate}).`,
+      message: `The end date cannot be after the event end date (${formattedEndDate}).`,
     };
   }
   return null;

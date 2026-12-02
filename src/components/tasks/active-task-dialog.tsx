@@ -42,7 +42,6 @@ import {
   type ActiveTaskPriority,
   type ActiveTaskType,
   type ActiveTaskValidationField,
-  getActiveTaskDateFloorProblem,
   validateCreateActiveTaskRequest,
   validateEditActiveTaskRequest,
 } from "@/lib/tasks/active-task";
@@ -57,12 +56,16 @@ import {
   getActiveTaskDateInputMax,
   getActiveTaskBulkPresentation,
   getActiveTaskEventEndProblem,
+  getTaskDateFloorProblem,
+  getTaskPrerequisiteDateConflicts,
+  getTaskPrerequisiteScheduleFromDetail,
   nextActiveTaskPickerLimitAttempt,
   parseStoredTaskPriority,
   prepareActiveTaskEditSubmission,
   shouldApplyActiveTaskLoadResult,
   type ActiveTaskPickerLimitAttempt,
   type ActiveTaskViewer,
+  type TaskPrerequisiteSchedule,
 } from "@/lib/tasks/active-task-ui";
 import { parseTaskDetail } from "@/lib/tasks/detail";
 import {
@@ -90,6 +93,7 @@ type ActiveTaskDialogProps = {
   onOpenChange: (open: boolean) => void;
   mode: "add" | "edit";
   eventId?: string;
+  eventStartDate?: string | null;
   eventEndDate?: string | null;
   taskId?: string;
   defaultPhase?: string | null;
@@ -433,6 +437,7 @@ export function ActiveTaskDialog({
   onOpenChange,
   mode,
   eventId,
+  eventStartDate = null,
   eventEndDate = null,
   taskId,
   defaultPhase,
@@ -445,8 +450,18 @@ export function ActiveTaskDialog({
 }: ActiveTaskDialogProps) {
   const supabase = useMemo(() => createClient(), []);
   const committeesRef = useRef(committees);
+  const prerequisiteRequestIdRef = useRef(0);
   const [draft, setDraft] = useState<ActiveTaskDraft>(EMPTY_DRAFT);
   const [dependsOnTaskId, setDependsOnTaskId] = useState<string | null>(null);
+  const [editPrerequisiteTarget, setEditPrerequisiteTarget] = useState<{
+    taskId: string;
+    dependencyId: string | null;
+  } | null>(null);
+  const [resolvedPrerequisite, setResolvedPrerequisite] = useState<{
+    key: string;
+    schedule: TaskPrerequisiteSchedule | null;
+    notice: string | null;
+  } | null>(null);
   const [controls, setControls] = useState<TaskEditControlData | null>(null);
   const [assigneePeople, setAssigneePeople] = useState<PersonOption[]>([]);
   const [viewerPeople, setViewerPeople] = useState<PersonOption[]>([]);
@@ -458,6 +473,8 @@ export function ActiveTaskDialog({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resolvedEventStartDate, setResolvedEventStartDate] =
+    useState<string | null>(eventStartDate);
   const [resolvedEventEndDate, setResolvedEventEndDate] = useState<string | null>(eventEndDate);
   const [pickerLimitAttempt, setPickerLimitAttempt] =
     useState<ActiveTaskPickerLimitAttempt | null>(null);
@@ -491,6 +508,7 @@ export function ActiveTaskDialog({
       const activePeople = workloadPeople(workloadResult.data);
 
       if (mode === "add") {
+        setResolvedEventStartDate(eventStartDate);
         setResolvedEventEndDate(eventEndDate);
         const fixedCommittee =
           viewer.role === "Co-Admin" ? viewer.committeeId ?? "" : "";
@@ -500,7 +518,10 @@ export function ActiveTaskDialog({
             phase: defaultPhase?.trim() || "Unphased",
             committeeId: fixedCommittee,
           });
+          prerequisiteRequestIdRef.current += 1;
           setDependsOnTaskId(null);
+          setEditPrerequisiteTarget(null);
+          setResolvedPrerequisite(null);
         }
         setControls(null);
         setAssistIds(new Set());
@@ -550,14 +571,31 @@ export function ActiveTaskDialog({
       if (!nextDetail.event_id) throw new Error("The task's event is unavailable.");
       const eventResult = await supabase
         .from("events")
-        .select("end_date")
+        .select("start_date, end_date")
         .eq("id", nextDetail.event_id)
-        .single<{ end_date: string | null }>();
+        .single<{ start_date: string | null; end_date: string | null }>();
       if (eventResult.error || !eventResult.data) {
         throw new Error("The task's event date could not be loaded.");
       }
+      setResolvedEventStartDate(eventResult.data.start_date);
       setResolvedEventEndDate(eventResult.data.end_date);
       const nextControls = controlsResult.data[0];
+      const nextDependencyId = nextControls.depends_on_task_id;
+      const nextPrerequisiteKey = nextDependencyId
+        ? `edit:${taskId}:${nextDependencyId}`
+        : null;
+      setEditPrerequisiteTarget((current) =>
+        current &&
+        current.taskId === taskId &&
+        current.dependencyId === nextDependencyId
+          ? current
+          : { taskId, dependencyId: nextDependencyId },
+      );
+      setResolvedPrerequisite((current) =>
+        nextPrerequisiteKey && current?.key === nextPrerequisiteKey
+          ? current
+          : null,
+      );
       const nextDraft = buildActiveTaskEditDraft(
         nextDetail,
         nextControls,
@@ -598,12 +636,97 @@ export function ActiveTaskDialog({
     } finally {
       if (!background) setLoading(false);
     }
-  }, [defaultPhase, eventEndDate, mode, open, supabase, taskId, viewer.committeeId, viewer.id, viewer.role]);
+  }, [defaultPhase, eventEndDate, eventStartDate, mode, open, supabase, taskId, viewer.committeeId, viewer.id, viewer.role]);
 
   useEffect(() => {
     if (!open) return;
     void Promise.resolve().then(() => load());
   }, [load, open]);
+
+  const activePrerequisiteOwnerId =
+    mode === "add" ? (eventId ?? null) : (taskId ?? null);
+  const activePrerequisiteId =
+    mode === "add"
+      ? dependsOnTaskId
+      : taskId && editPrerequisiteTarget?.taskId === taskId
+        ? editPrerequisiteTarget.dependencyId
+        : null;
+  const activePrerequisiteKey = activePrerequisiteId
+    ? `${mode}:${activePrerequisiteOwnerId ?? ""}:${activePrerequisiteId}`
+    : null;
+  const prerequisiteSchedule =
+    activePrerequisiteKey && resolvedPrerequisite?.key === activePrerequisiteKey
+      ? resolvedPrerequisite.schedule
+      : null;
+  const prerequisiteLookupNotice =
+    activePrerequisiteKey && resolvedPrerequisite?.key === activePrerequisiteKey
+      ? resolvedPrerequisite.notice
+      : null;
+
+  useEffect(() => {
+    if (!open || !activePrerequisiteId || !activePrerequisiteKey) {
+      prerequisiteRequestIdRef.current += 1;
+      return;
+    }
+    const requestId = ++prerequisiteRequestIdRef.current;
+    const requestKey = activePrerequisiteKey;
+    let active = true;
+    const slowTimer = window.setTimeout(() => {
+      if (active && prerequisiteRequestIdRef.current === requestId) {
+        setResolvedPrerequisite((current) =>
+          current?.key === requestKey && current.schedule !== null
+            ? current
+            : {
+                key: requestKey,
+                schedule: null,
+                notice: "Checking the prerequisite's date…",
+              },
+        );
+      }
+    }, 350);
+
+    void Promise.resolve()
+      .then(() =>
+        supabase.rpc("get_task_detail", { p_task_id: activePrerequisiteId }),
+      )
+      .then((result) => {
+        if (!active || prerequisiteRequestIdRef.current !== requestId) return;
+        const parsed =
+          !result.error && Array.isArray(result.data) && result.data.length === 1
+            ? parseTaskDetail(result.data[0])
+            : null;
+        if (result.error || !parsed) {
+          setResolvedPrerequisite({
+            key: requestKey,
+            schedule: null,
+            notice: "Could not check the prerequisite's date right now.",
+          });
+          return;
+        }
+        setResolvedPrerequisite({
+          key: requestKey,
+          schedule: getTaskPrerequisiteScheduleFromDetail(parsed),
+          notice: null,
+        });
+      })
+      .catch(() => {
+        if (!active || prerequisiteRequestIdRef.current !== requestId) return;
+        setResolvedPrerequisite({
+          key: requestKey,
+          schedule: null,
+          notice: "Could not check the prerequisite's date right now.",
+        });
+      })
+      .finally(() => {
+        window.clearTimeout(slowTimer);
+      });
+
+    return () => {
+      active = false;
+      prerequisiteRequestIdRef.current += 1;
+      window.clearTimeout(slowTimer);
+    };
+  }, [activePrerequisiteId, activePrerequisiteKey, open, supabase]);
 
   function updateDraft(updates: Partial<ActiveTaskDraft>) {
     setDraft((current) => ({ ...current, ...updates }));
@@ -679,11 +802,13 @@ export function ActiveTaskDialog({
       focusActiveTaskValidationField(validation.field);
       return;
     }
-    const dateFloorProblem = getActiveTaskDateFloorProblem({
+    const dateFloorProblem = getTaskDateFloorProblem({
       mode,
       draft: normalizedDraft,
       initialDraft: initialEditDraft,
       today: getAppCalendarDate(),
+      eventStartDate: resolvedEventStartDate,
+      prerequisite: prerequisiteSchedule,
     });
     if (dateFloorProblem) {
       setError(dateFloorProblem.message);
@@ -755,6 +880,18 @@ export function ActiveTaskDialog({
     optionsLoaded &&
     (mode === "add" || Boolean(expectedUpdatedAt && controls?.can_edit_task));
   const pickerLimitError = activeTaskPickerLimitMessage(pickerLimitAttempt);
+  const today = getAppCalendarDate();
+  const prerequisiteDate = prerequisiteSchedule?.date ?? null;
+  const prerequisiteConflicts = getTaskPrerequisiteDateConflicts({
+    draft,
+    prerequisite: prerequisiteSchedule,
+    active: mode === "add",
+  });
+  const prerequisiteConflictMessage =
+    prerequisiteConflicts.dueDate ??
+    prerequisiteConflicts.dutyDate ??
+    prerequisiteConflicts.endDate ??
+    null;
 
   return (
     <Dialog
@@ -778,7 +915,7 @@ export function ActiveTaskDialog({
             <span className="sr-only">Loading task editor</span>
           </div>
         ) : (
-          <form onSubmit={submit} className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">
+          <form onSubmit={submit} noValidate className="grid min-h-0 grid-rows-[minmax(0,1fr)_auto]">
             <div className="grid min-h-0 grid-cols-[minmax(0,1fr)] gap-5 overflow-x-hidden overflow-y-auto px-4 py-4 sm:px-5 [&_button]:transition-colors [&_button]:duration-[var(--motion-interaction-duration)] [&_button]:hover:border-primary/60 [&_button]:active:bg-muted motion-reduce:[&_button]:transition-none">
               {error && !ready ? (
                 <div className="grid gap-3">
@@ -848,43 +985,63 @@ export function ActiveTaskDialog({
                       )}
                     </FormField>
                     {draft.taskType === "Deliverable" ? (
-                      <FormField label="Due date" hint="Optional">
-                        {(control) => <Input {...control} data-active-task-field="dueDate" type="date" min={getActiveTaskDateInputMin({ mode, value: draft.dueDate, initialValue: initialEditDraft?.dueDate ?? null, today: getAppCalendarDate() })} max={getActiveTaskDateInputMax({ mode, value: draft.dueDate, initialValue: initialEditDraft?.dueDate ?? null, eventEndDate: resolvedEventEndDate })} value={draft.dueDate} onChange={(event) => updateDraft({ dueDate: event.target.value })} />}
+                      <FormField label="Due date" hint="Optional" error={prerequisiteConflicts.dueDate ?? null}>
+                        {(control) => <Input {...control} data-active-task-field="dueDate" type="date" min={getActiveTaskDateInputMin({ mode, value: draft.dueDate, initialValue: initialEditDraft?.dueDate ?? null, today, eventStartDate: resolvedEventStartDate, prerequisiteDate })} max={getActiveTaskDateInputMax({ mode, value: draft.dueDate, initialValue: initialEditDraft?.dueDate ?? null, eventEndDate: resolvedEventEndDate })} value={draft.dueDate} onChange={(event) => updateDraft({ dueDate: event.target.value })} />}
                       </FormField>
                     ) : null}
                     <MotionPresence open={draft.taskType === "LiveOperation"}>
                       {draft.taskType === "LiveOperation" ? (
                         <div className="grid gap-3 border-l-2 border-primary/40 pl-3 sm:grid-cols-2 lg:grid-cols-4">
                           <p className="text-xs text-muted-foreground sm:col-span-2 lg:col-span-4">A Live Operation schedule is optional. If you add one, choose both a Duty date and Call time.</p>
-                          <FormField label="Duty date">{(control) => <Input {...control} data-active-task-field="dutyDate" type="date" min={getActiveTaskDateInputMin({ mode, value: draft.dutyDate, initialValue: initialEditDraft?.dutyDate ?? null, today: getAppCalendarDate() })} max={getActiveTaskDateInputMax({ mode, value: draft.dutyDate, initialValue: initialEditDraft?.dutyDate ?? null, eventEndDate: resolvedEventEndDate })} value={draft.dutyDate} onChange={(event) => updateDraft({ dutyDate: event.target.value })} />}</FormField>
+                          <FormField label="Duty date" error={prerequisiteConflicts.dutyDate ?? null}>{(control) => <Input {...control} data-active-task-field="dutyDate" type="date" min={getActiveTaskDateInputMin({ mode, value: draft.dutyDate, initialValue: initialEditDraft?.dutyDate ?? null, today, eventStartDate: resolvedEventStartDate, prerequisiteDate })} max={getActiveTaskDateInputMax({ mode, value: draft.dutyDate, initialValue: initialEditDraft?.dutyDate ?? null, eventEndDate: resolvedEventEndDate })} value={draft.dutyDate} onChange={(event) => updateDraft({ dutyDate: event.target.value })} />}</FormField>
                           <FormField label="Call time">{(control) => <Input {...control} data-active-task-field="callTime" type="time" value={draft.callTime} onChange={(event) => updateDraft({ callTime: event.target.value })} />}</FormField>
-                          <FormField label="End date" hint="Optional · leave blank for the Duty date">{(control) => <Input {...control} data-active-task-field="endDate" type="date" min={getActiveTaskDateInputMin({ mode, value: draft.endTime ? draft.endDate || draft.dutyDate : draft.endDate, initialValue: initialEditDraft?.endTime ? initialEditDraft.endDate || initialEditDraft.dutyDate : null, today: getAppCalendarDate(), relatedMin: draft.dutyDate || undefined })} max={getActiveTaskDateInputMax({ mode, value: draft.endDate, initialValue: initialEditDraft?.endDate ?? null, eventEndDate: resolvedEventEndDate })} value={draft.endDate} onChange={(event) => updateDraft({ endDate: event.target.value })} />}</FormField>
+                          <FormField label="End date" hint="Optional · leave blank for the Duty date" error={prerequisiteConflicts.endDate ?? null}>{(control) => <Input {...control} data-active-task-field="endDate" type="date" min={getActiveTaskDateInputMin({ mode, value: draft.endTime ? draft.endDate || draft.dutyDate : draft.endDate, initialValue: initialEditDraft?.endTime ? initialEditDraft.endDate || initialEditDraft.dutyDate : null, today, eventStartDate: resolvedEventStartDate, prerequisiteDate, relatedMin: draft.dutyDate || undefined })} max={getActiveTaskDateInputMax({ mode, value: draft.endDate, initialValue: initialEditDraft?.endDate ?? null, eventEndDate: resolvedEventEndDate })} value={draft.endDate} onChange={(event) => updateDraft({ endDate: event.target.value })} />}</FormField>
                           <FormField label="End time" hint="Optional">{(control) => <Input {...control} data-active-task-field="endTime" type="time" min={!draft.endDate || draft.endDate === draft.dutyDate ? draft.callTime || undefined : undefined} value={draft.endTime} onChange={(event) => updateDraft({ endTime: event.target.value })} />}</FormField>
                         </div>
                       ) : null}
                     </MotionPresence>
+                    {mode === "edit" && prerequisiteLookupNotice ? (
+                      <p className="text-xs text-muted-foreground" role="status">
+                        {prerequisiteLookupNotice}
+                      </p>
+                    ) : null}
                   </SectionEnter>
 
                   <SectionEnter as="section" index={2} className="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-4">
                     <h3 className="flex items-center gap-2 text-xs font-bold tracking-wide text-muted-foreground uppercase"><Users className="size-4" aria-hidden /> People</h3>
                     {mode === "add" ? (
-                      <FormField label="Depends on (optional)">
-                        {(control) => (
-                          <Select
-                            items={[{ value: "none", label: "No prerequisite" }, ...dependencyOptions.map((option) => ({ value: option.id, label: option.label }))]}
-                            value={dependsOnTaskId ?? "none"}
-                            onValueChange={(value) => setDependsOnTaskId(value && value !== "none" ? value : null)}
-                          >
-                            <SelectTrigger {...control}><SelectValue /></SelectTrigger>
-                            <SelectContent>
-                              <SelectItem value="none">No prerequisite</SelectItem>
-                              {dependencyOptions.map((option) => (
-                                <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>
-                              ))}
-                            </SelectContent>
-                          </Select>
-                        )}
-                      </FormField>
+                      <div className="grid gap-2">
+                        <FormField label="Depends on (optional)">
+                          {(control) => (
+                            <Select
+                              items={[{ value: "none", label: "No prerequisite" }, ...dependencyOptions.map((option) => ({ value: option.id, label: option.label }))]}
+                              value={dependsOnTaskId ?? "none"}
+                              onValueChange={(value) => {
+                                const nextId = value && value !== "none" ? value : null;
+                                prerequisiteRequestIdRef.current += 1;
+                                setDependsOnTaskId(nextId);
+                                setResolvedPrerequisite(null);
+                              }}
+                            >
+                              <SelectTrigger {...control}><SelectValue /></SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="none">No prerequisite</SelectItem>
+                                {dependencyOptions.map((option) => (
+                                  <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          )}
+                        </FormField>
+                        {prerequisiteLookupNotice ? (
+                          <p className="text-xs text-muted-foreground" role="status">
+                            {prerequisiteLookupNotice}
+                          </p>
+                        ) : null}
+                        {prerequisiteConflictMessage ? (
+                          <InlineAlert>{prerequisiteConflictMessage}</InlineAlert>
+                        ) : null}
+                      </div>
                     ) : null}
                     <p className="text-xs text-muted-foreground">{mode === "add" ? "Leave Primary assignees empty to add this task to the Backlog." : "Removing all Primary assignees from an In Progress task returns it to To Do in the Backlog."}</p>
                     <PersonPicker

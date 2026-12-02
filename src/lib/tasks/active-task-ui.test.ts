@@ -15,12 +15,18 @@ import {
   buildSinglePersonSelection,
   canShowBoardTaskEdit,
   canShowTaskPageEdit,
+  formatTaskCalendarDate,
   formatTaskMetadataTimestamp,
   getActiveTaskDateInputMin,
   getActiveTaskDateInputMax,
   getActiveTaskBulkPresentation,
   getActiveTaskEventEndProblem,
   getCompletedTaskDetailReadOnlyInventory,
+  getEffectiveTaskDateFloor,
+  getTaskDateFloorProblem,
+  getTaskPrerequisiteDateConflicts,
+  getTaskPrerequisiteScheduleFromDetail,
+  getTaskPrerequisiteScheduleFromDraft,
   nextActiveTaskPickerLimitAttempt,
   parseStoredTaskPriority,
   prepareActiveTaskEditSubmission,
@@ -478,8 +484,8 @@ describe("active task Edit prefill", () => {
   });
 
   it.each([
-    ["duty date", { dutyDate: "2026-11-15" }, "dutyDate", "The duty date cannot be after the event end date (2026-11-06)."],
-    ["end date", { endDate: "2026-11-15" }, "endDate", "The end date cannot be after the event end date (2026-11-06)."],
+    ["duty date", { dutyDate: "2026-11-15" }, "dutyDate", "The duty date cannot be after the event end date (Nov 6, 2026)."],
+    ["end date", { endDate: "2026-11-15" }, "endDate", "The end date cannot be after the event end date (Nov 6, 2026)."],
   ])("rejects a changed grandfathered %s on its exact field", (_, change, field, message) => {
     const initial = buildActiveTaskEditDraft(
       {
@@ -523,7 +529,7 @@ describe("active task Edit prefill", () => {
       }),
     ).toEqual({
       field: "endDate",
-      message: "The end date cannot be after the event end date (2026-11-06).",
+      message: "The end date cannot be after the event end date (Nov 6, 2026).",
     });
   });
 
@@ -591,7 +597,7 @@ describe("active task Edit prefill", () => {
       }),
     ).toEqual({
       field: "endDate",
-      message: "The end date cannot be after the event end date (2026-11-05).",
+      message: "The end date cannot be after the event end date (Nov 5, 2026).",
     });
   });
 
@@ -857,5 +863,328 @@ describe("task metadata time", () => {
         " ",
       ),
     ).toBe("Oct 28, 2026, 8:00 PM");
+  });
+});
+
+describe("shared task date floors and prerequisite bounds", () => {
+  const baseSchedule = {
+    taskType: "Deliverable" as const,
+    dueDate: "",
+    dutyDate: "",
+    callTime: "",
+    endDate: "",
+    endTime: "",
+  };
+
+  it("applies the later of today and event start date on the board, but omits the today floor in Create/Edit Event", () => {
+    expect(
+      getEffectiveTaskDateFloor({
+        today: "2026-12-03",
+        eventStartDate: "2026-12-10",
+      }),
+    ).toEqual({ kind: "eventStart", date: "2026-12-10" });
+
+    expect(
+      getEffectiveTaskDateFloor({
+        today: "2026-12-03",
+        eventStartDate: "2026-11-15",
+      }),
+    ).toEqual({ kind: "today", date: "2026-12-03" });
+
+    // Create/Edit Event omits `today`, so past-dated events still allow past-dated tasks on/after event start.
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "add",
+        value: "",
+        initialValue: null,
+        today: null,
+        eventStartDate: "2026-11-15",
+      }),
+    ).toBe("2026-11-15");
+    expect(
+      getTaskDateFloorProblem({
+        mode: "add",
+        draft: { ...baseSchedule, dueDate: "2026-11-20" },
+        initialDraft: null,
+        today: null,
+        eventStartDate: "2026-11-15",
+      }),
+    ).toBeNull();
+    expect(
+      getTaskDateFloorProblem({
+        mode: "add",
+        draft: { ...baseSchedule, dueDate: "2026-11-10" },
+        initialDraft: null,
+        today: null,
+        eventStartDate: "2026-11-15",
+      }),
+    ).toEqual({
+      field: "dueDate",
+      message: "The due date cannot be before the event start date (Nov 15, 2026).",
+    });
+
+    // On the board dialog, today is supplied so a past date is rejected even when the event started earlier.
+    expect(
+      getTaskDateFloorProblem({
+        mode: "add",
+        draft: { ...baseSchedule, dueDate: "2026-11-20" },
+        initialDraft: null,
+        today: "2026-12-03",
+        eventStartDate: "2026-11-15",
+      }),
+    ).toEqual({
+      field: "dueDate",
+      message: "Choose today or a later due date.",
+    });
+
+    // Blank event start date on Create Event with no prerequisite has no lower-bound floor.
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "add",
+        value: "",
+        initialValue: null,
+        today: null,
+        eventStartDate: null,
+      }),
+    ).toBeUndefined();
+  });
+
+  it("extracts Due date for Deliverable prerequisites, Duty date for Live Operations, and ignores missing or masked prerequisites", () => {
+    expect(
+      getTaskPrerequisiteScheduleFromDetail({
+        is_masked: false,
+        task_type: "Deliverable",
+        due_date: "2026-12-10T00:00:00+00:00",
+        call_time: null,
+      }),
+    ).toEqual({ date: "2026-12-10", kind: "due" });
+
+    // Live Operation uses its Duty date (call_time in PH time) and ignores any legacy stored due_date.
+    expect(
+      getTaskPrerequisiteScheduleFromDetail({
+        is_masked: false,
+        task_type: "LiveOperation",
+        due_date: "2026-12-20T00:00:00+00:00",
+        call_time: "2026-12-09T17:00:00.000Z", // Dec 10, 2026 01:00 AM PH
+      }),
+    ).toEqual({ date: "2026-12-10", kind: "duty" });
+
+    expect(
+      getTaskPrerequisiteScheduleFromDetail({
+        is_masked: false,
+        task_type: "LiveOperation",
+        due_date: "2026-12-20T00:00:00+00:00",
+        call_time: null,
+      }),
+    ).toBeNull();
+
+    expect(
+      getTaskPrerequisiteScheduleFromDetail({
+        is_masked: true,
+        task_type: "Deliverable",
+        due_date: "2026-12-10T00:00:00+00:00",
+        call_time: null,
+      }),
+    ).toBeNull();
+
+    expect(
+      getTaskPrerequisiteScheduleFromDraft({
+        taskType: "LiveOperation",
+        dueDate: "2026-12-20",
+        callDate: "2026-12-12",
+      }),
+    ).toEqual({ date: "2026-12-12", kind: "duty" });
+    expect(
+      getTaskPrerequisiteScheduleFromDraft({
+        taskType: "Deliverable",
+        dueDate: "",
+        callDate: "",
+      }),
+    ).toBeNull();
+  });
+
+  it("blocks dates earlier than the prerequisite, allows same-day, and warns immediately without mutating the entered date", () => {
+    const deliverablePrereq = { date: "2026-12-10", kind: "due" as const };
+    const liveOpPrereq = { date: "2026-12-10", kind: "duty" as const };
+
+    // Same day is allowed.
+    expect(
+      getTaskDateFloorProblem({
+        mode: "add",
+        draft: { ...baseSchedule, dueDate: "2026-12-10" },
+        initialDraft: null,
+        today: "2026-12-03",
+        eventStartDate: "2026-12-01",
+        prerequisite: deliverablePrereq,
+      }),
+    ).toBeNull();
+
+    // Earlier date is blocked with readable date and no timezone wording.
+    const earlier = getTaskDateFloorProblem({
+      mode: "add",
+      draft: { ...baseSchedule, dueDate: "2026-12-09" },
+      initialDraft: null,
+      today: "2026-12-03",
+      eventStartDate: "2026-12-01",
+      prerequisite: liveOpPrereq,
+    });
+    expect(earlier).toEqual({
+      field: "dueDate",
+      message: "The due date cannot be before the prerequisite's duty date (Dec 10, 2026).",
+    });
+    expect(earlier?.message).not.toMatch(/manila|utc|gmt|pht|timezone|time zone/i);
+
+    // Immediate conflict helper warns without modifying the draft.
+    const draftBefore = { ...baseSchedule, dueDate: "2026-12-08" };
+    const conflicts = getTaskPrerequisiteDateConflicts({
+      draft: draftBefore,
+      prerequisite: deliverablePrereq,
+      active: true,
+    });
+    expect(conflicts).toEqual({
+      dueDate: "The due date cannot be before the prerequisite's due date (Dec 10, 2026).",
+    });
+    expect(draftBefore.dueDate).toBe("2026-12-08");
+  });
+
+  it("grandfathers unchanged dates on edit until the date or prerequisite changes", () => {
+    const initial = {
+      ...baseSchedule,
+      dueDate: "2026-12-05",
+    };
+    const prerequisite = { date: "2026-12-10", kind: "due" as const };
+
+    // Unrelated edit stays allowed.
+    expect(
+      getTaskDateFloorProblem({
+        mode: "edit",
+        draft: initial,
+        initialDraft: initial,
+        today: "2026-12-08",
+        eventStartDate: "2026-12-09",
+        prerequisite,
+        prerequisiteChanged: false,
+      }),
+    ).toBeNull();
+
+    // Changing the prerequisite triggers a conflict without requiring the date field to be touched first.
+    expect(
+      getTaskDateFloorProblem({
+        mode: "edit",
+        draft: initial,
+        initialDraft: initial,
+        today: null,
+        eventStartDate: "2026-12-01",
+        prerequisite,
+        prerequisiteChanged: true,
+      }),
+    ).toEqual({
+      field: "dueDate",
+      message: "The due date cannot be before the prerequisite's due date (Dec 10, 2026).",
+    });
+  });
+
+  it("matches Save grandfathering in getActiveTaskDateInputMin for unchanged dates below event start or today", () => {
+    // Unchanged saved date below event start without a replacement prerequisite stays grandfathered.
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "edit",
+        value: "2026-12-05",
+        initialValue: "2026-12-05",
+        today: "2026-12-08",
+        eventStartDate: "2026-12-10",
+        prerequisiteDate: null,
+        prerequisiteChanged: false,
+      }),
+    ).toBe("2026-12-05");
+
+    // Replacement prerequisite without a date or on/before the saved date keeps grandfathering (matches Save).
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "edit",
+        value: "2026-12-05",
+        initialValue: "2026-12-05",
+        today: null,
+        eventStartDate: "2026-12-10",
+        prerequisiteDate: null,
+        prerequisiteChanged: true,
+      }),
+    ).toBe("2026-12-05");
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "edit",
+        value: "2026-12-05",
+        initialValue: "2026-12-05",
+        today: null,
+        eventStartDate: "2026-12-10",
+        prerequisiteDate: "2026-12-05",
+        prerequisiteChanged: true,
+      }),
+    ).toBe("2026-12-05");
+    expect(
+      getTaskDateFloorProblem({
+        mode: "edit",
+        draft: { ...baseSchedule, dueDate: "2026-12-05" },
+        initialDraft: { ...baseSchedule, dueDate: "2026-12-05" },
+        today: null,
+        eventStartDate: "2026-12-10",
+        prerequisite: { date: "2026-12-05", kind: "due" },
+        prerequisiteChanged: true,
+      }),
+    ).toBeNull();
+
+    // Replacement prerequisite later than the saved date removes the exemption (matches Save).
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "edit",
+        value: "2026-12-05",
+        initialValue: "2026-12-05",
+        today: null,
+        eventStartDate: "2026-12-10",
+        prerequisiteDate: "2026-12-08",
+        prerequisiteChanged: true,
+      }),
+    ).toBe("2026-12-10");
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "edit",
+        value: "2026-12-05",
+        initialValue: "2026-12-05",
+        today: null,
+        eventStartDate: "2026-12-10",
+        prerequisiteDate: "2026-12-15",
+        prerequisiteChanged: true,
+      }),
+    ).toBe("2026-12-15");
+
+    // Any changed date enforces the full floor regardless of prerequisiteChanged.
+    expect(
+      getActiveTaskDateInputMin({
+        mode: "edit",
+        value: "2026-12-06",
+        initialValue: "2026-12-05",
+        today: null,
+        eventStartDate: "2026-12-10",
+        prerequisiteDate: "2026-12-04",
+        prerequisiteChanged: false,
+      }),
+    ).toBe("2026-12-10");
+  });
+
+  it("formats calendar dates in readable form and keeps board prerequisite lookup non-blocking", () => {
+    expect(formatTaskCalendarDate("2026-12-10")).toBe("Dec 10, 2026");
+
+    const eventFormSource = readFileSync("src/components/events/event-form.tsx", "utf8");
+    const eventFormDialogSource = readFileSync("src/components/events/event-form-task-dialog.tsx", "utf8");
+    const boardDialogsSource = readFileSync("src/components/events/event-board-dialogs.tsx", "utf8");
+
+    expect(boardDialogsSource).toContain("eventStartDate={event.start_date}");
+    expect(activeTaskDialogSource).toContain("today: getAppCalendarDate()");
+    expect(activeTaskDialogSource).toContain("eventStartDate: resolvedEventStartDate");
+    expect(activeTaskDialogSource).toContain("disabled={!ready || busy}");
+    expect(activeTaskDialogSource).toContain("Could not check the prerequisite's date right now.");
+    expect(eventFormSource).toContain("today: null");
+    expect(eventFormDialogSource).toContain("today: null");
+    expect(eventFormSource).toContain("cannot be after the event end date (${formatTaskCalendarDate(endDate)}).");
   });
 });
