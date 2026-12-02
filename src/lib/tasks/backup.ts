@@ -30,6 +30,8 @@ export const TASK_BACKUP_ERROR_CODES = [
   "CCB08",
   "CCB09",
   "CCB10",
+  "CCB11",
+  "CCP01",
   "42501",
   "40001",
   "40P01",
@@ -236,6 +238,20 @@ export function getTaskBackupErrorMessage(
     }
     if (action === "withdraw") return "No pending offer was found.";
     if (action === "accept") return "That offer is no longer pending.";
+    return actionFallbacks[action];
+  }
+
+  if (code === "CCB11") {
+    if (action === "accept") {
+      return "You cannot accept your own volunteer offer.";
+    }
+    return actionFallbacks[action];
+  }
+
+  if (code === "CCP01") {
+    if (action === "accept") {
+      return "That person already has access or a role on this task. Refresh and try again.";
+    }
     return actionFallbacks[action];
   }
 
