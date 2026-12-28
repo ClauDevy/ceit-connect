@@ -46,7 +46,7 @@ CEIT Connect is organized around the council's **12 committees** and **three rol
 
 ### Local setup
 
-1. Install [Node.js](https://nodejs.org/) (v20 or newer recommended).
+1. Install [Node.js](https://nodejs.org/) (v20.9 or newer).
 2. Install dependencies:
    ```bash
    npm install

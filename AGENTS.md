@@ -60,6 +60,7 @@ Roles: `Admin`, `Co-Admin`, `Member`. 12 committees live in the `committees` tab
 - After a POST form/route, redirect with `NextResponse.redirect(url, 303)`, not 307.
 - `events.start_date` / `end_date` are `date` columns — use `yyyy-mm-dd` strings from `<input type="date">`.
 - Do not delete, move, rename, or edit files in `docs/phase-3/`, `docs/phase-4/`, `docs/phase-4b/`, or `docs/phase-5/` — automated contract tests read files in `docs/phase-4b/` and `docs/phase-5/`.
+- **Session handoff:** After any real code or system change, update `docs/PROGRESS.md` and end your reply with a short **"Progress update"** block (what changed and why) that can be pasted into another session.
 
 ## Documentation
 

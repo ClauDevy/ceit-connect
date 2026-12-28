@@ -15,6 +15,7 @@ This summary supersedes older implementation-time "implemented locally" / "pendi
   4. Phase 5 N3a first scheduled Prod cleanup-run check — still pending.
   5. Final-release Prod email-domain cleanup — checking Users for non-CvSU addresses, removing `gmail.com` from Prod `ALLOWED_EMAIL_DOMAINS`, redeploying, and testing one allowed and one rejected domain remain open.
 - **Documentation cleanup (`docs/cleanup`):** Rewrote `README.md` for general and technical readers, updated `AGENTS.md` into a concise contributor guide, added `docs/README.md`, removed `docs/AGENT-GUIDE.md` and `docs/prototypes/`, and updated editable references outside the protected phase folders.
+  - **CodeRabbit follow-up (`docs/cleanup`):** Restored both session-handoff requirements in `AGENTS.md`, updated `README.md` to require Node.js 20.9 or newer, and noted in `docs/README.md` that the final release checklist in `docs/phase-5/PHASE-5-PLAN.md` remains active.
 
 The approved Phase 5 batch map, decisions, gate checks, and release checklist are in `docs/phase-5/PHASE-5-PLAN.md`.
 

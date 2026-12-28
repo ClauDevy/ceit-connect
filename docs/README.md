@@ -23,7 +23,7 @@ For coding and security rules used by contributors and AI coding tools, see [AGE
 
 ## Historical records
 
-These documents capture the phased plans, build steps, and verification checklists used while building CEIT Connect. They are kept as an audit trail of past decisions and tests — they are **not** active to-do lists.
+These documents capture the phased plans, build steps, and verification checklists used while building CEIT Connect. They are kept as an audit trail of past decisions and tests — most are no longer active to-do lists, except for the final release checklist in [phase-5/PHASE-5-PLAN.md](phase-5/PHASE-5-PLAN.md), which is still active for the remaining final-release work.
 
 | File or folder | What it covers | Status |
 | --- | --- | --- |
