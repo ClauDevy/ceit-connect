@@ -4,7 +4,7 @@
 
 Turn the Phase 3 task rows into a real Supabase-backed event board and task page at `/tasks/[taskId]`, one small branch and PR at a time, while preserving the permanent archive freeze, confidential-content boundary, and Active-event-must-have-a-task invariant.
 
-Each step follows: own branch → implementation → its independent test document → manual test → `npm run build` → `npm run lint` → CodeRabbit → PR. Do not start the next step until the owner confirms the current one works. Design sources are the relevant searched sections of `docs/prototypes/event.html`, `docs/prototypes/tasks.html`, and `docs/prototypes/dashboard.html`; never read a prototype file in full.
+Each step follows: own branch → implementation → its independent test document → manual test → `npm run build` → `npm run lint` → CodeRabbit → PR. Do not start the next step until the owner confirms the current one works. During Phase 4, the original static HTML mockups (`event.html`, `tasks.html`, and `dashboard.html`, formerly in `docs/prototypes/`, which was removed after the app was completed) were used as visual references.
 
 **Demo path:** 1A → 1 → 2 → 3 → 5a → 5b → 6 → 7.
 
